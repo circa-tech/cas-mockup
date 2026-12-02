@@ -63,7 +63,8 @@ save a copy, disconnect, reload, and open Evapotranspiración and Nieve. Reconne
 and verify current server data, then delete the local copy and repeat the
 offline reload. The browser stores the old origin's copy separately, so users
 must save again on the new host. Keep the app-shell scope aligned with the
-actual hosting path (currently /cas-mockup/).
+actual hosting path: `VITE_BASE_PATH` (default `/cas-mockup/` for GitHub
+Pages; set it to `/` on Cloudflare Pages and custom domains).
 
 ### Regional offline basemap
 

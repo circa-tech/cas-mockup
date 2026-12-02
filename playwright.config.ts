@@ -2,22 +2,25 @@ import { defineConfig } from "@playwright/test";
 
 const port = process.env.PLAYWRIGHT_PORT ?? "4173";
 const origin = `http://127.0.0.1:${port}`;
+// Browser tests always build with the GitHub Pages path, regardless of the shell.
+const basePath = "/cas-mockup/";
 
 export default defineConfig({
   testDir: "./tests/browser",
   timeout: 60_000,
   workers: 1,
   use: {
-    baseURL: `${origin}/cas-mockup/`,
+    baseURL: `${origin}${basePath}`,
     channel: process.env.PLAYWRIGHT_CHANNEL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
   webServer: {
     command: `npm run build && npm run preview -- --host 127.0.0.1 --port ${port} --strictPort`,
-    url: `${origin}/cas-mockup/`,
+    url: `${origin}${basePath}`,
     timeout: 120_000,
     env: {
+      VITE_BASE_PATH: basePath,
       VITE_API_BASE_URL: origin,
       VITE_FIREBASE_PROJECT_ID: "offline-test",
       VITE_FIREBASE_API_KEY: "offline-test-key",
