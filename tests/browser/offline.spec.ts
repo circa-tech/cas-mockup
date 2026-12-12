@@ -917,7 +917,13 @@ test("Meteo daily cards keep raw variables collapsed and reset at Chile midnight
     generatedAt: "2026-09-01T03:55:00Z", stations: [{
       id: "station-1", name: "San Francisco", lat: -27.3, lng: -70.5,
       lastUpdate: "2026-09-01T03:55:00Z", temperatureValue: 21.9,
-      measurements: [{ measurementName: "Soil Temperature", sensorName: "TEROS 12", portNumber: 4, value: 18.5, unit: "°C", recordedAt: "2026-09-01T03:55:00Z" }],
+      measurements: [
+        { measurementName: "Soil Temperature", sensorName: "TEROS 12", portNumber: 4, value: 18.5, unit: "°C", recordedAt: "2026-09-01T03:55:00Z" },
+        { measurementName: "Air Temperature", sensorName: "ATMOS 41", portNumber: 1, value: 21.9, unit: "°C", recordedAt: "2026-09-01T03:55:00Z" },
+        { measurementName: "VPD", sensorName: "ATMOS 41", portNumber: 1, value: 1.1, unit: "kPa", recordedAt: "2026-09-01T03:55:00Z" },
+        { measurementName: "Wind Speed", sensorName: "ATMOS 41", portNumber: 1, value: 2.4, unit: "m/s", recordedAt: "2026-09-01T03:55:00Z" },
+        { measurementName: "Solar Radiation", sensorName: "ATMOS 41", portNumber: 1, value: 310, unit: "W/m²", recordedAt: "2026-09-01T03:55:00Z" },
+      ],
       derived: { date: "2026-08-31", partial: true, cadence_seconds: 300, available_from: "2026-05-09",
         metrics: { air_temperature: { current: 21.9, min: 11, max: 25, mean: 18 }, relative_humidity: { current: 62.4 }, precipitation: { total: 0 }, wind: { mean: 0, direction: null } } },
       agrometeorology: { daily_date: "2026-08-31", today: { chill_hours: 1.5 }, chill_hours_supported: true,
@@ -933,8 +939,14 @@ test("Meteo daily cards keep raw variables collapsed and reset at Chile midnight
   await expect(page.locator('[data-metric="relative_humidity"]')).toContainText("62 %");
   await expect(page.locator('[data-metric="wind"]')).toContainText("Variable");
   await expect(page.getByText("TEROS 12", { exact: true })).toBeHidden();
-  await page.getByText("Variables de la estación", { exact: true }).click();
+  await page.getByRole("tab", { name: "Otras variables", exact: true }).click();
   await expect(page.getByText("TEROS 12", { exact: true })).toBeVisible();
+  const otherVariables = page.getByRole("tabpanel");
+  await expect(otherVariables).toContainText("Velocidad del viento");
+  for (const hidden of ["Temperatura del aire", "Presión atmosférica", "Precipitación", "Déficit de presión de vapor", "Radiación solar"]) {
+    await expect(otherVariables).not.toContainText(hidden);
+  }
+  await page.getByRole("tab", { name: "Temporada agrícola", exact: true }).click();
   const chill = page.locator('[data-agrometric="chill_hours"]');
   await expect(chill).toContainText("Hoy (hasta ahora)");
   await expect(chill).toContainText("1,5 h");
@@ -943,12 +955,43 @@ test("Meteo daily cards keep raw variables collapsed and reset at Chile midnight
   await expect(chill).toContainText("Temporada 2026 cerrada");
   await expect(chill).not.toContainText("Hoy (hasta ahora)");
   await expect(page.locator('[data-agrometric="degree_days_5"]')).toContainText("Hoy (hasta ahora)");
+  await page.getByRole("tab", { name: "Hoy", exact: true }).click();
   await expect(temperature).not.toContainText("25 °C");
   await expect(temperature).toContainText("21,9 °C");
   await expect(page.locator('[data-metric="precipitation"] strong')).toHaveText("Sin datos");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: "test-results/meteo-daily-mobile.png", fullPage: true });
 });
+
+for (const count of [2, 3, 4]) {
+  test(`Meteo station cards and map share the same height with ${count} stations`, async ({ page, context }) => {
+    await mockServices(context, () => false);
+    await context.route("**/api/v1/weather-stations/snapshot", (route) => route.fulfill({ json: {
+      generatedAt: "2026-11-07T12:00:00Z",
+      // The client always appends the "Lautaro" placeholder station.
+      stations: Array.from({ length: count - 1 }, (_, index) => ({
+        id: `station-${index}`, name: `Estación ${index + 1}`, lat: -27.3 - index * 0.05, lng: -70.3 + index * 0.05,
+        lastUpdate: "2026-11-07T12:00:00Z", temperatureValue: 20 + index, measurements: [],
+      })),
+    } }));
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page, false);
+    await page.getByRole("button", { name: "Meteo", exact: true }).click();
+    await expect(page.locator(".meteo-station-card")).toHaveCount(count);
+    await expect(page.getByRole("heading", { name: "Selecciona una estación" })).toBeVisible();
+    await page.waitForTimeout(600); // let the entry animation settle
+    const list = (await page.locator(".meteo-station-list").boundingBox())!;
+    const map = (await page.locator(".meteo-map-panel").boundingBox())!;
+    const lastCard = (await page.locator(".meteo-station-card").last().boundingBox())!;
+    expect(Math.abs(list.y - map.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(lastCard.y + lastCard.height - (map.y + map.height))).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: `test-results/meteo-selection-${count}.png` });
+    const todayCards = page.locator(".meteo-today-grid > article");
+    const tops = await todayCards.evaluateAll((cards) => cards.map((card) => Math.round(card.getBoundingClientRect().top)));
+    const perRow = Math.max(...Object.values(tops.reduce<Record<number, number>>((rows, top) => ({ ...rows, [top]: (rows[top] ?? 0) + 1 }), {})));
+    expect(perRow).toBe(4);
+  });
+}
 
 test.describe("Meteo trend interactions", () => {
   test.use({ hasTouch: true });
@@ -991,7 +1034,7 @@ test.describe("Meteo trend interactions", () => {
     await expect(page.getByRole("tooltip")).toHaveText("7 nov, 07:00 · 20 °C");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("tooltip")).toHaveCount(0);
-    await page.getByText("Variables de la estación", { exact: true }).click();
+    await page.getByRole("tab", { name: "Otras variables", exact: true }).click();
     const teros = page.getByRole("group", { name: "Tendencia de Temperatura del suelo TEROS 12", exact: true });
     const gs3 = page.getByRole("group", { name: "Tendencia de Temperatura del suelo GS3", exact: true });
     await teros.hover();
@@ -1001,6 +1044,7 @@ test.describe("Meteo trend interactions", () => {
     await expect(page.getByRole("group", { name: /Tendencia de Battery/ })).toHaveCount(0);
     const requestsBeforeInteraction = requests;
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("tab", { name: "Hoy", exact: true }).click();
     const radiation = page.getByRole("group", { name: "Tendencia de Radiación solar", exact: true });
     await radiation.tap({ position: { x: 250, y: 20 } });
     await expect(page.getByRole("tooltip")).toContainText("hoy (hasta ahora) · 21,3 MJ/m²");
@@ -1013,6 +1057,7 @@ test.describe("Meteo trend interactions", () => {
     await expect(page.getByRole("tooltip")).toHaveCount(0);
     expect(requests).toBe(requestsBeforeInteraction);
     await page.getByRole("button", { name: /Lautaro/ }).click();
+    await page.getByRole("tab", { name: "Temporada agrícola", exact: true }).click();
     await expect(page.locator("[data-agrometric]")).toHaveCount(4);
     await expect(page.locator('[data-agrometric="chill_hours"]')).toHaveCount(0);
     await expect(page.locator('[data-agrometric="degree_days_5"] strong')).toHaveText("Sin datos");

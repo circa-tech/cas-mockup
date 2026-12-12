@@ -2470,9 +2470,6 @@ select:focus-visible {
   line-height: 1.35;
 }
 
-.meteo-station-variables { margin: 0 14px 14px; }
-.meteo-station-variables > summary { cursor: pointer; font-weight: 600; padding: 12px 0; }
-.meteo-station-variables .meteo-measurement-grid { padding: 0; }
 .meteo-derived-card { min-width: 0; }
 .meteo-daily-statistics { margin: 12px 0 0; font-size: 11px; }
 .meteo-daily-statistics > div {
@@ -5185,3 +5182,71 @@ body {
     padding: 20px;
   }
 }
+
+/* CIRCA-196: metric explanations and external weather networks */
+.hover-popover, .detail-kpi .hover-popover { display: inline; margin: 0; font-size: inherit; color: inherit; }
+.hover-popover-trigger { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.hover-popover-trigger:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 3px; }
+.hover-popover-panel { position: fixed; outline: none; z-index: 10000; box-sizing: border-box; max-height: calc(100dvh - 16px); overflow-y: auto; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text); box-shadow: 0 6px 24px rgba(15, 35, 65, 0.18); font-size: 13px; line-height: 1.45; text-align: left; }
+.hover-popover-panel p { margin: 0; }
+.detail-kpi .meteo-card-title { display: flex; align-items: center; gap: 4px; }
+.meteo-info-trigger { display: inline-flex; align-items: center; justify-content: center; color: var(--muted); border-radius: 50%; }
+.meteo-info-trigger:hover, .meteo-info-trigger[aria-expanded="true"] { color: var(--blue); }
+.meteo-info-popover { width: max-content; max-width: min(280px, calc(100vw - 16px)); font-size: 12.5px; }
+.meteo-selection { display: flex; flex-wrap: wrap; gap: 18px; align-items: stretch; }
+.meteo-station-list { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.meteo-station-card { display: flex; flex-direction: column; gap: 4px; width: 100%; font: inherit; color: var(--text); }
+.meteo-station-card .station-card-head { margin-bottom: 4px; align-items: flex-start; }
+.meteo-station-card .status-pill { flex-shrink: 0; white-space: nowrap; }
+.meteo-station-card-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; color: var(--muted); font-size: 13px; }
+.meteo-station-card-temp { color: var(--text); font-size: 28px; font-weight: 650; letter-spacing: -0.5px; }
+.meteo-station-card-secondary { display: flex; flex-wrap: wrap; gap: 4px 16px; color: #414753; font-size: 13px; }
+.meteo-map-panel { flex: 2 1 520px; min-width: 0; }
+.meteo-map-panel .status-leaflet-map { height: 360px; }
+.meteo-detail-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 14px; border-bottom: 1px solid var(--border); }
+.meteo-detail-tabs button { min-height: 44px; margin-bottom: -1px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-size: 14px; cursor: pointer; }
+.meteo-detail-tabs button:hover { color: var(--text); }
+.meteo-detail-tabs button.is-active { border-bottom-color: var(--blue); color: var(--blue); font-weight: 650; }
+.meteo-detail-panel .meteo-measurement-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.meteo-networks { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; padding-top: 20px; border-top: 1px solid var(--border); }
+.meteo-networks-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.meteo-networks-header h3 { margin: 0; color: #4b5b73; font-size: 15px; font-weight: 650; }
+.meteo-networks-header p { margin: 0; color: var(--muted); font-size: 12px; }
+.meteo-networks-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.meteo-network-card { display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: #fbfcfe; color: var(--text); text-decoration: none; transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+.meteo-network-card:hover { border-color: #bed0e7; box-shadow: var(--shadow-soft); }
+.meteo-network-card:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.meteo-network-name { display: inline-flex; align-items: center; gap: 6px; color: var(--blue); font-size: 14px; font-weight: 650; }
+.meteo-network-description { color: #4b5b73; font-size: 13px; line-height: 1.4; }
+.meteo-network-url { color: var(--muted); font-size: 12px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Meteo subsections share the "Otras redes meteorológicas" header style */
+.meteo-subsection { display: flex; flex-direction: column; gap: 12px; }
+.meteo-subsection.has-divider { margin-top: 8px; padding-top: 20px; border-top: 1px solid var(--border); }
+.meteo-subsection-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.meteo-subsection-header h3 { margin: 0; color: #4b5b73; font-size: 15px; font-weight: 650; }
+.meteo-subsection-header p { margin: 0; color: var(--muted); font-size: 12px; }
+
+/* Station cards and map always share the same height (2 to 4 stations):
+   cards split the row height; the map grows if the cards need more room. */
+.meteo-station-list > .meteo-station-card { flex: 1 1 0; justify-content: center; }
+.meteo-map-panel { display: flex; flex-direction: column; }
+.meteo-map-panel .panel-content { flex: 1; display: flex; flex-direction: column; }
+.meteo-map-panel .status-leaflet-map { flex: 1 1 auto; height: auto; min-height: 360px; }
+@media (max-width: 760px) {
+  .meteo-station-list > .meteo-station-card { flex: 0 0 auto; }
+  .meteo-map-panel .status-leaflet-map { flex: 0 0 auto; height: 320px; min-height: 0; }
+}
+
+/* Narrower station cards, wider map */
+.meteo-selection { display: grid; grid-template-columns: minmax(260px, 300px) minmax(0, 1fr); gap: 18px; align-items: stretch; }
+.meteo-selection > .meteo-station-list, .meteo-selection > .meteo-map-panel { flex: none; }
+.meteo-station-card .station-card-head { flex-wrap: wrap; gap: 6px; }
+@media (max-width: 900px) {
+  .meteo-selection { grid-template-columns: minmax(0, 1fr); }
+  .meteo-station-list > .meteo-station-card { flex: 0 0 auto; }
+}
+
+/* "Hoy": at most 4 cards per row */
+.meteo-detail-panel .meteo-today-grid { grid-template-columns: repeat(auto-fill, minmax(max(220px, calc((100% - 30px) / 4)), 1fr)); }
