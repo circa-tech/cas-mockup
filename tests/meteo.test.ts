@@ -23,3 +23,31 @@ test("display distinguishes missing data, zero and compass directions", () => {
   assert.equal(formatWindDirection(null, true), "Variable");
   assert.equal(formatWindDirection(null, false), "Sin datos");
 });
+
+test("CIRCA-196: every meteorological and agrometeorological card has an explanation", async () => {
+  const { meteoMetrics } = await import("../src/features/meteo/metrics");
+  const { metricInfo } = await import("../src/features/meteo/meteoContent");
+  const agroKeys = ["degree_days_5", "degree_days_10", "degree_days_12_5", "chill_hours", "frost_days"];
+  for (const key of [...meteoMetrics.map((metric) => metric.key), ...agroKeys]) {
+    assert.ok(metricInfo[key]?.trim(), `missing explanation for ${key}`);
+  }
+  assert.equal(Object.keys(metricInfo).length, 12);
+});
+
+test("CIRCA-196: external weather networks keep the requested order and links", async () => {
+  const { otherWeatherNetworks } = await import("../src/features/meteo/meteoContent");
+  assert.deepEqual(otherWeatherNetworks.sites.map((site) => site.url), [
+    "https://www.agromet.cl/",
+    "https://climatologia.meteochile.gob.cl/application/index/menuTematicoEmas",
+    "https://redmeteo.cl/",
+  ]);
+});
+
+test("default station: first up-to-date, else San Francisco, else the first one", async () => {
+  const { pickDefaultStationId } = await import("../src/features/meteo/defaultStation");
+  const station = (id: string, name: string, status: "fresh" | "warning" | "stale") => ({ id, name, status });
+  assert.equal(pickDefaultStationId([station("a", "Lautaro", "stale"), station("b", "Jorquera", "fresh"), station("c", "Copiapó", "fresh")]), "b");
+  assert.equal(pickDefaultStationId([station("a", "Lautaro", "stale"), station("sf", "Estación San Francisco", "warning")]), "sf");
+  assert.equal(pickDefaultStationId([station("a", "Lautaro", "stale"), station("b", "Jorquera", "warning")]), "a");
+  assert.equal(pickDefaultStationId([]), "");
+});

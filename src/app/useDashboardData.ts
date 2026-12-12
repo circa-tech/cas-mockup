@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { LineSeries } from "../components/SimpleLineChart";
 import {
   computeOverviewCards,
@@ -29,6 +29,7 @@ import { toZonedDateTimeIso } from "../utils/date";
 import { HISTORY_START } from "../utils/history";
 import { buildSnowOverview } from "../features/overview/snowOverview";
 import { toRemoteErrorMessage } from "./remoteError";
+import { pickDefaultStationId } from "../features/meteo/defaultStation";
 
 const toSummaryUpdateIso = (date: string, fallback: string) =>
   toZonedDateTimeIso(date) ?? fallback;
@@ -45,7 +46,8 @@ export function useDashboardData({
   wells: WellMapPoint[];
 }) {
   const enabled = hasAuthenticatedApiSession;
-  const [selectedStationId, setSelectedStationId] = useState(meteoStationPoints[0].id);
+  // null until the user picks a station; until then the default station is shown.
+  const [chosenStationId, setSelectedStationId] = useState<string | null>(null);
   const meteoQuery = useQuery({
     queryKey: queryKeys.meteo.snapshot(authIdToken),
     queryFn: () => fetchWeatherStationPoints(authIdToken!),
@@ -135,11 +137,9 @@ export function useDashboardData({
       )
     : null;
 
-  useEffect(() => {
-    if (stations.length && !stations.some((station) => station.id === selectedStationId)) {
-      setSelectedStationId(stations[0].id);
-    }
-  }, [selectedStationId, stations]);
+  const selectedStationId = chosenStationId && stations.some((station) => station.id === chosenStationId)
+    ? chosenStationId
+    : pickDefaultStationId(stations);
 
   const overviewCards = useMemo(() => {
     return computeOverviewCards({

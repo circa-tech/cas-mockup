@@ -1,15 +1,16 @@
 import type { MeteoDerivedData, MeteoTrend } from "./types";
 import { currentDayMetric, formatMeteoValue, formatWindDirection, meteoMetrics } from "./metrics";
 import { MeteoTrendLine } from "./MeteoTrendLine";
+import { MetricTitle } from "./MeteoInfo";
 
 const labels: Record<string, string> = { mean: "Media", min: "Mínima", max: "Máxima", direction: "Dirección predominante" };
 
 export function MeteorologicalCards({ data, trends, now }: { data?: MeteoDerivedData | null; trends?: Record<string, MeteoTrend>; now: Date }) {
-  return <div className="meteo-measurement-grid" aria-label="Indicadores meteorológicos">
+  return <div className="meteo-measurement-grid meteo-today-grid" aria-label="Indicadores meteorológicos">
     {meteoMetrics.map((definition) => {
       const metric = currentDayMetric(data, definition.key, now);
       return <article className="detail-kpi meteo-derived-card" key={definition.key} data-metric={definition.key}>
-        <span>{definition.label}</span>
+        <MetricTitle metricKey={definition.key} label={definition.label} />
         <strong>{formatMeteoValue(metric[definition.main], definition.decimals, definition.unit)}</strong>
         <small className="meteo-measurement-sensor">{definition.main === "current" ? "Actual" : "Hoy (hasta ahora)"}</small>
         {definition.stats.length > 0 && <dl className="meteo-daily-statistics">

@@ -2,6 +2,7 @@ import { formatDate } from "../../utils/date";
 import { formatMeteoValue } from "./metrics";
 import { frostMonthReading, seasonReading } from "./seasons";
 import type { MeteoAgrometeorology } from "./types";
+import { MetricTitle } from "./MeteoInfo";
 
 const definitions = [
   { key: "degree_days_5", label: "Grados día · base 5 °C", rule: "degree_days", unit: "°C·día" },
@@ -18,7 +19,7 @@ export function AgrometeorologicalCards({ data, now }: { data?: MeteoAgrometeoro
       const reading = seasonReading(data, definition.key, definition.rule, now);
       const frost = definition.key === "frost_days";
       return <article className="detail-kpi" key={definition.key} data-agrometric={definition.key}>
-        <span>{definition.label}</span>
+        <MetricTitle metricKey={definition.key} label={definition.label} />
         {!reading && <strong>Sin datos</strong>}
         {reading?.active && <>
           <strong>{formatMeteoValue(frost ? frostMonthReading(data, now) : reading.today, frost ? 0 : 2, definition.unit)}</strong>
