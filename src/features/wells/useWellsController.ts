@@ -489,12 +489,20 @@ export function useWellsController({
   const handleWellMeasurementSubmit = async (event: FormEvent<HTMLFormElement>, userRut: string) => {
     event.preventDefault();
     if (!authIdToken || !userRut) return;
+    const form = wellMeasurementForm;
+    if (![form.flowRate, form.totalizer, form.waterTableDepth, form.pressure, form.ph, form.conductivity, form.isOperating].some((value) => value.trim())) {
+      setWellMeasurementStatus("error");
+      setWellMeasurementMessage("Completa al menos un valor medido: nivel, caudal, totalizador, presión, pH, conductividad o estado operacional.");
+      return;
+    }
     setWellMeasurementStatus("loading");
     setWellMeasurementMessage(null);
     try {
       await ingestWellMeasurement(authIdToken, {
         ...wellMeasurementForm,
         userRut,
+        flowRate: wellMeasurementForm.flowRate || null,
+        totalizer: wellMeasurementForm.totalizer || null,
         conductivity: wellMeasurementForm.conductivity || null,
         isOperating:
           wellMeasurementForm.isOperating === ""

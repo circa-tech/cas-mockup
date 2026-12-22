@@ -44,8 +44,8 @@ const columns: Column[] = [
   { id: "hour", title: "Hora", required: false, description: "Hora de la medición, en hora de Chile. Si la dejas vacía, se registra a las 12:00.", format: "hh:mm", example: null, width: 8, numFmt: "hh:mm" },
   { id: "staticLevel", title: "NE (m)", required: false, description: "Nivel estático: profundidad del agua con la bomba detenida. Si llenas NE y ND, CAS guarda dos mediciones de nivel de la misma visita.", format: "Número mayor o igual a cero.", example: 12.4, aliases: ["ne", "nivel estatico", "nivel estatico (m)"], width: 9, numFmt: "0.00", validation: between(0, null, "El nivel no puede ser negativo. Si no se midió, deja la celda vacía.") },
   { id: "dynamicLevel", title: "ND (m)", required: false, description: "Nivel dinámico: profundidad del agua con la bomba funcionando.", format: "Número mayor o igual a cero.", example: 15.75, aliases: ["nd", "nivel dinamico", "nivel dinamico (m)"], width: 9, numFmt: "0.00", validation: between(0, null, "El nivel no puede ser negativo. Si no se midió, deja la celda vacía.") },
-  { id: "flowRate", title: "Q (l/s)", required: true, description: "Caudal extraído, en litros por segundo. 0 significa pozo detenido.", format: "Número mayor o igual a cero; coma o punto decimal.", example: 3.5, aliases: ["q", "caudal", "caudal (l/s)", "flowrate"], width: 9, numFmt: "0.###############", validation: between(0, null, "El caudal no puede ser negativo.") },
-  { id: "totalizer", title: "Lectura Volumen (m3)", required: true, description: "Lectura acumulada del medidor (totalizador). Si no se leyó, no escribas 0: un 0 se interpreta como «no se leyó».", format: "Número entero mayor que cero.", example: 1250, aliases: ["lectura volumen", "totalizador", "totalizer"], width: 14, numFmt: "0", validation: between(0, 999999999999999, "Escribe la lectura del medidor como número entero.", "whole") },
+  { id: "flowRate", title: "Q (l/s)", required: false, description: "Caudal extraído, en litros por segundo. 0 significa pozo detenido; vacío, que no se midió.", format: "Número mayor o igual a cero; coma o punto decimal.", example: 3.5, aliases: ["q", "caudal", "caudal (l/s)", "flowrate"], width: 9, numFmt: "0.###############", validation: between(0, null, "El caudal no puede ser negativo.") },
+  { id: "totalizer", title: "Lectura Volumen (m3)", required: false, description: "Lectura acumulada del medidor (totalizador). Si no se leyó, déjala vacía: un 0 también se interpreta como «no se leyó».", format: "Número entero mayor que cero.", example: 1250, aliases: ["lectura volumen", "totalizador", "totalizer"], width: 14, numFmt: "0", validation: between(0, 999999999999999, "Escribe la lectura del medidor como número entero.", "whole") },
   { id: "userRut", title: "Rut de quien mide", required: true, description: "Identificación de la persona que midió.", format: "Con o sin puntos y guion.", example: "12.345.678-5", aliases: ["userrut"], width: 14 },
   { id: "qualityDate", title: "Fecha-Hora calidad de agua", required: false, description: "Momento en que se tomó la muestra de pH y conductividad. Si es otro día que la visita, CAS lo anota en Observaciones.", format: "dd-mm-aaaa hh:mm", example: null, aliases: ["fecha hora calidad de agua", "fecha y hora calidad de agua"], width: 18, numFmt: "dd-mm-yyyy hh:mm" },
   { id: "ph", title: "pH", required: false, description: "Acidez del agua.", format: "Número entre 0 y 14.", example: 7.2, width: 7, numFmt: "0.###############", validation: between(0, 14, "El pH debe estar entre 0 y 14.") },
@@ -67,6 +67,8 @@ const columnAliases = new Map(allColumns.flatMap((column) =>
 const templateFields = columns.map((column) => column.id);
 const legacyTemplateFields: Field[] = ["date", "userRut", "flowRate", "waterTableDepth", "waterLevelCondition", "totalizer", "pressure", "ph", "conductivity", "isOperating", "observations"];
 const datePartFields: Field[] = ["year", "month", "day"];
+/** A visit must record at least one of these (the API rejects empty measurements). */
+const measuredFields: Field[] = ["staticLevel", "dynamicLevel", "waterTableDepth", "flowRate", "totalizer", "pressure", "ph", "conductivity", "isOperating"];
 const blankTokens = new Set(["-", "--", "na", "n/a", "s/d", "sd", "sin dato", "sin datos"]);
 const canonical = (value: CellValue | undefined): unknown => value instanceof Date ? value.toISOString() : value ?? null;
 const rowFingerprint = (fields: readonly Field[], values: Partial<Record<Field, CellValue>>) => JSON.stringify(Object.fromEntries(
@@ -215,7 +217,7 @@ const readHeaders = (sheet: Worksheet) => {
   return { fields, titles, repeated, legacyWellColumns };
 };
 const looksLikeMeasurements = ({ fields }: ReturnType<typeof readHeaders>) =>
-  (fields.has("date") || datePartFields.every((field) => fields.has(field))) && (fields.has("totalizer") || fields.has("flowRate"));
+  (fields.has("date") || datePartFields.every((field) => fields.has(field))) && fields.has("userRut");
 /** The CAS sheet is called Mediciones; a well's own workbook is recognised by its headers. */
 export const findMeasurementSheet = (workbook: Workbook): Worksheet | undefined =>
   workbook.worksheets.find((sheet) => normalizeHeader(sheet.name) === "mediciones")
@@ -226,14 +228,14 @@ export const parseMeasurementWorkbook = (workbook: Workbook, wells: readonly Wel
   if (!selectedWell) throw new MeasurementWorkbookError([{ category: "Pozo", message: "Selecciona un pozo para cargar las mediciones." }]);
   const issues: WorkbookIssue[] = [];
   const sheet = findMeasurementSheet(workbook);
-  if (!sheet) throw new MeasurementWorkbookError([{ category: "Planilla", message: "No encontramos la hoja de mediciones. Descarga la planilla de CAS o usa una hoja cuya primera fila tenga los encabezados Año, Mes, Día, Q (l/s), Lectura Volumen y Rut de quien mide." }]);
+  if (!sheet) throw new MeasurementWorkbookError([{ category: "Planilla", message: "No encontramos la hoja de mediciones. Descarga la planilla de CAS o usa una hoja cuya primera fila tenga al menos los encabezados Año, Mes, Día y Rut de quien mide." }]);
   const { fields, titles, repeated, legacyWellColumns } = readHeaders(sheet);
   const byParts = datePartFields.some((field) => fields.has(field));
   // Name missing columns as the template the sheet follows does.
   const title = (field: Field) => titles.get(field) ?? (byParts ? undefined : legacyTitles[field]) ?? allColumns.find((column) => column.id === field)!.title;
   for (const field of repeated) issues.push({ category: "Planilla", row: 1, column: title(field), message: "Esta columna aparece más de una vez. Deja solo una." });
   if (byParts && fields.has("date")) issues.push({ category: "Planilla", row: 1, message: "Usa la columna Fecha y hora o las columnas Año, Mes y Día, no ambas." });
-  const required: Field[] = [...(byParts ? datePartFields : ["date" as const]), "flowRate", "totalizer", "userRut"];
+  const required: Field[] = [...(byParts ? datePartFields : ["date" as const]), "userRut"];
   const missing = required.filter((field) => !fields.has(field));
   if (missing.length) issues.push({ category: "Planilla", message: `No reconocimos la planilla. Faltan las columnas: ${missing.map(title).join(", ")}. Descarga la planilla nuevamente y no cambies los nombres de las columnas.` });
   if (issues.length) throw new MeasurementWorkbookError(issues);
@@ -299,12 +301,10 @@ export const parseMeasurementWorkbook = (workbook: Workbook, wells: readonly Wel
       } catch (error) { issue("Valores", id, (error as Error).message); }
     }
     // In well sheets a 0 reading means the meter was not read.
-    const unreadMeter = byParts && normalizeMeasurementNumber(textValue(values.totalizer)) === "0";
-    if (unreadMeter) values.totalizer = null;
-    for (const field of required) if (!textValue(values[field])) {
-      issue("Campos obligatorios", field, field === "totalizer" && unreadMeter
-        ? "Falta la lectura del medidor. Un 0 se interpreta como «no se leyó»: escribe la lectura del totalizador."
-        : "Falta completar este campo, que es obligatorio.");
+    if (byParts && normalizeMeasurementNumber(textValue(values.totalizer)) === "0") values.totalizer = null;
+    for (const field of required) if (!textValue(values[field])) issue("Campos obligatorios", field, "Falta completar este campo, que es obligatorio.");
+    if (!measuredFields.some((field) => textValue(values[field]))) {
+      issues.push({ category: "Campos obligatorios", row: rowNumber, message: "La fila no tiene datos medidos. Completa al menos nivel, caudal, lectura, presión, pH, conductividad o En operación." });
     }
     let date: ReturnType<typeof parseMeasurementDate> = null;
     if (byParts) {
@@ -369,7 +369,7 @@ export const parseMeasurementWorkbook = (workbook: Workbook, wells: readonly Wel
     if (observations && observations.length > 1000) issue("Observaciones", "observations", "Acorta el texto a un máximo de 1.000 caracteres.");
     const payload: IngestWellMeasurementPayload = {
       wellId: selectedWellId, userRut: rut ?? "", measurementDate: date?.date ?? "", measurementTime: date?.time ?? "",
-      flowRate: numeric("flowRate", 1e8) ?? "", totalizer: numeric("totalizer", 999999999999999, true, true) ?? "",
+      flowRate: numeric("flowRate", 1e8), totalizer: numeric("totalizer", 999999999999999, true, true),
       waterTableDepth, pressure: numeric("pressure", 1e8), ph: numeric("ph", 14, true), conductivity,
       waterLevelCondition: condition, isOperating, observations,
       ...(staticLevel !== null || dynamicLevel !== null ? { staticWaterTableDepth: staticLevel, dynamicWaterTableDepth: dynamicLevel } : {}),

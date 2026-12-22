@@ -260,15 +260,15 @@ test("validation downloads map server rows and disclose incomplete reports witho
 
 test("sheet-level validation is visible in a summary without adding measurement rows", async () => {
   const { workbook, sheet } = await prepare();
-  sheet.getCell("C1").value = "Caudal mal nombrado";
+  sheet.getCell("B1").value = "RUT mal nombrado";
   let issues: MeasurementWorkbookError["issues"] = [];
   try { parseMeasurementWorkbook(workbook, wells, "a", now); }
   catch (error) { assert.ok(error instanceof MeasurementWorkbookError); issues = error.issues; }
   const annotated = await createMeasurementValidationWorkbook({ workbook, issues, total: issues.length, filename: "original.xlsx", selectedWell: wells[0] });
   const review = annotated.getWorksheet("Mediciones")!;
   assert.match(JSON.stringify(review.getCell("L1").note), /Revisión de validación CAS/);
-  assert.match(annotated.getWorksheet("Revisión de validación CAS")!.getCell("B5").text, /Faltan las columnas: Caudal/);
-  review.getCell("C1").value = "Caudal (L/s)";
+  assert.match(annotated.getWorksheet("Revisión de validación CAS")!.getCell("B5").text, /Faltan las columnas: RUT de quien mide/);
+  review.getCell("B1").value = "RUT de quien mide";
   const corrected = parseMeasurementWorkbook(annotated, wells, "a", now);
   assert.deepEqual(corrected.rowNumbers, [3]);
 });
@@ -313,7 +313,7 @@ test("very long invalid values remain intact while correction notes fit in an Ex
 test("v2 template follows the well sheet: date parts, NE and ND, unchanged example ignored", async () => {
   const workbook = await createMeasurementTemplate(wells[0], now);
   const sheet = workbook.getWorksheet("Mediciones")!;
-  assert.deepEqual((sheet.getRow(1).values as unknown[]).slice(1), ["Año *", "Mes *", "Día *", "Hora", "NE (m)", "ND (m)", "Q (l/s) *", "Lectura Volumen (m3) *", "Rut de quien mide *", "Fecha-Hora calidad de agua", "pH", "Conductividad (mS/cm)", "En operación", "Observaciones", "Presión (bar)"]);
+  assert.deepEqual((sheet.getRow(1).values as unknown[]).slice(1), ["Año *", "Mes *", "Día *", "Hora", "NE (m)", "ND (m)", "Q (l/s)", "Lectura Volumen (m3)", "Rut de quien mide *", "Fecha-Hora calidad de agua", "pH", "Conductividad (mS/cm)", "En operación", "Observaciones", "Presión (bar)"]);
   assert.match(workbook.getWorksheet("Instrucciones")!.getCell("A3").text, /pozo Pozo Norte/);
   const reopened = await readWorkbook(new Uint8Array(await writeWorkbook(workbook)).buffer);
   assert.throws(() => parseMeasurementWorkbook(reopened, wells, "a", now), /ejemplo sin modificar se ignora/);
@@ -362,9 +362,9 @@ test("a well's own workbook is found by its headers; month-only rows, merged yea
   assert.equal(payloads[0].userRut, "11111111-1");
 });
 
-test("well workbooks: a 0 reading is «not read», µS/cm conductivity and invalid dates are rejected", async () => {
+test("well workbooks: µS/cm conductivity, invalid dates and rows without data are rejected", async () => {
   const { workbook } = await wellWorkbook([
-    visit({ 7: 0 }),
+    visit({ 2: 19, 4: null, 5: null, 6: null, 7: 0, 12: null, 13: null, 14: null }),
     visit({ 2: 16, 13: 1290 }),
     visit({ 1: 2, 2: 30 }),
     visit({ 2: 17, 3: "25:00" }),
@@ -373,7 +373,7 @@ test("well workbooks: a 0 reading is «not read», µS/cm conductivity and inval
   assert.throws(() => parseMeasurementWorkbook(workbook, wells, "a", now), (error: unknown) => {
     assert.ok(error instanceof MeasurementWorkbookError);
     const text = error.issues.map((issue) => `${issue.row}|${issue.column}|${issue.message}`);
-    assert.ok(text.some((line) => /^2\|Lectura Volumen\|.*no se leyó/.test(line)), text.join("\n"));
+    assert.ok(text.some((line) => /^2\|undefined\|.*no tiene datos medidos/.test(line)), text.join("\n"));
     assert.ok(text.some((line) => /^3\|Conductividad\|.*µS\/cm/.test(line)), text.join("\n"));
     assert.ok(text.some((line) => /^4\|Dia\|.*no existe/.test(line)), text.join("\n"));
     assert.ok(text.some((line) => /^5\|Hora\|.*no es una hora válida/.test(line)), text.join("\n"));
@@ -401,4 +401,13 @@ test("both levels travel to the API as separate fields; legacy payloads keep the
   assert.equal(split.dynamicWaterTableDepth, null);
   assert.equal(split.waterTableDepth, null);
   assert.equal("staticWaterTableDepth" in toApiMeasurement(base).groundwaterMeasurement, false);
+});
+
+test("well workbooks: flow and meter reading are optional; a 0 reading is sent as «not read»", async () => {
+  const { workbook } = await wellWorkbook([visit({ 6: null, 7: 0 }), visit({ 2: 16, 6: "-", 7: null })]);
+  const { payloads } = parseMeasurementWorkbook(workbook, wells, "a", now);
+  assert.deepEqual(payloads.map((row) => [row.flowRate, row.totalizer]), [[null, null], [null, null]]);
+  assert.equal(toApiMeasurement(payloads[0]).groundwaterMeasurement.flowRate, null);
+  assert.equal(toApiMeasurement(payloads[0]).groundwaterMeasurement.totalizer, null);
+  assert.equal(toApiMeasurement({ ...payloads[0], flowRate: "", totalizer: " " }).groundwaterMeasurement.totalizer, null);
 });

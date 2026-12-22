@@ -1,6 +1,8 @@
 import { normalizeMeasurementNumber } from "../features/wells/measurementNumbers";
 import type { IngestWellMeasurementPayload } from "./wellsApi";
 
+const blank = (value: string | null | undefined) => value === null || value === undefined || value.trim() === "";
+
 export const toApiMeasurement = (payload: IngestWellMeasurementPayload) => ({
   credentials: {
     userRut: payload.userRut.trim().replace(/[.\s-]/g, "").toUpperCase().replace(/(.+)(.)$/, "$1-$2"),
@@ -10,7 +12,7 @@ export const toApiMeasurement = (payload: IngestWellMeasurementPayload) => ({
       payload.conductivity === null || payload.conductivity.trim() === ""
         ? null
         : toDecimalString(payload.conductivity),
-    flowRate: toDecimalString(payload.flowRate),
+    flowRate: blank(payload.flowRate) ? null : toDecimalString(payload.flowRate!),
     isOperating: payload.isOperating,
     measurementDate: payload.measurementDate,
     measurementTime: normalizeTime(payload.measurementTime),
@@ -23,7 +25,7 @@ export const toApiMeasurement = (payload: IngestWellMeasurementPayload) => ({
       payload.pressure === null || payload.pressure.trim() === ""
         ? null
         : toDecimalString(payload.pressure),
-    totalizer: toIntegerString(payload.totalizer),
+    totalizer: blank(payload.totalizer) ? null : toIntegerString(payload.totalizer!),
     waterTableDepth:
       payload.waterTableDepth === null || payload.waterTableDepth.trim() === ""
         ? null
