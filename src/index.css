@@ -5274,3 +5274,43 @@ body {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* CIRCA-208: the registry lists every well, with search and paging. */
+.registry-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  padding: 0 10px;
+}
+
+.registry-search input {
+  flex: 1;
+  min-height: 38px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+}
+
+.registry-search:focus-within {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+
+.registry-count {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.registry-more {
+  justify-self: center;
+  min-height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  padding: 0 14px;
+  cursor: pointer;
+}

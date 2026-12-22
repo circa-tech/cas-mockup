@@ -1369,6 +1369,38 @@ test("a water sample far from its visit is saved only after the user confirms it
   expect(saves[0].measurements[0].groundwaterMeasurement.qualitySampledAt).toBe("2025-03-24T14:35:00");
 });
 
+test("the well registry lists every well with search and paging", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  await context.route("**/api/v1/wells/admin/me", (route) => route.fulfill({ json: { canViewWells: true, canAddMeasurements: true, canCreateWells: true, canManageWells: true, canManageCas: false } }));
+  await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ json: { well_id: "well-1", resolution: "native", points: [] } }));
+  const wells = Array.from({ length: 38 }, (_, index) => ({
+    id: `well-${index + 1}`, name: index === 36 ? "Santa Rosa 2" : `Pozo ${index + 1}`, codigoObra: index === 36 ? null : `OB-${index + 1}`,
+    casId: "cas-1", casCode: "CAS2", casName: "Copiapó", lat: -27.3, lng: -70.5, active: true,
+  }));
+  await context.route("**/api/v1/wells/registry/mine", (route) => route.fulfill({ json: wells }));
+  await context.route("**/api/v1/wells/registry/writable", (route) => route.fulfill({ json: wells.map((well) => well.id) }));
+  await context.route("**/api/v1/wells/cas/mine", (route) => route.fulfill({ json: [{ id: "cas-1", code: "CAS2", name: "Copiapó", active: true }] }));
+  await signIn(page, false);
+  await page.getByRole("button", { name: "Pozos", exact: true }).click();
+  await page.getByRole("tab", { name: "Administrar pozos", exact: true }).click();
+  const rows = page.locator(".registry-row");
+  await expect(rows).toHaveCount(20);
+  await expect(page.getByText("Mostrando 20 de 38 pozos.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Mostrar 18 más", exact: true }).click();
+  await expect(rows).toHaveCount(38);
+  await expect(page.getByRole("button", { name: /Mostrar \d+ más/ })).toHaveCount(0);
+  const search = page.getByLabel("Buscar pozo", { exact: true });
+  await search.fill("santa ROSA sin codigo");
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByText("Mostrando 1 de 1 pozo (de 38 en total).", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Editar pozo Santa Rosa 2", exact: true })).toBeVisible();
+  await search.fill("ob-12");
+  await expect(rows).toHaveCount(1);
+  await search.fill("no existe");
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByText("Ningún pozo coincide con la búsqueda.", { exact: true })).toBeVisible();
+});
+
 test("well creation shows distinct diagnostics for API responses and a missing response", async ({ page, context }) => {
   await mockServices(context, () => false);
   await context.route("**/api/v1/wells/cas/mine", (route) => route.fulfill({ json: [{ id: "cas-1", code: "CAS", name: "Comunidad de prueba", active: true }] }));
