@@ -3,6 +3,7 @@ import test from "node:test";
 import { createMeasurementTemplate, parseMeasurementWorkbook, parseMeasurementDate, readMeasurementFile, MeasurementWorkbookError, createMeasurementValidationWorkbook, validationNotesHeader } from "../src/features/wells/measurementWorkbook";
 import { writeWorkbook, readWorkbook, createWorkbook, excelDateFormat } from "../src/utils/workbook";
 import { toApiMeasurement } from "../src/services/wellMeasurementApiPayload";
+import { measurementUploadSummary, summarizeMeasurementPreview } from "../src/features/wells/measurementOverwrite";
 import { normalizeMeasurementNumber } from "../src/features/wells/measurementNumbers";
 import { workbookUploadErrorMessage, workbookUploadIssues } from "../src/features/wells/measurementErrors";
 import { ApiRequestError } from "../src/services/apiError";
@@ -410,4 +411,27 @@ test("well workbooks: flow and meter reading are optional; a 0 reading is sent a
   assert.equal(toApiMeasurement(payloads[0]).groundwaterMeasurement.flowRate, null);
   assert.equal(toApiMeasurement(payloads[0]).groundwaterMeasurement.totalizer, null);
   assert.equal(toApiMeasurement({ ...payloads[0], flowRate: "", totalizer: " " }).groundwaterMeasurement.totalizer, null);
+});
+
+test("overwrite review maps API rows to workbook rows with readable labels and values", () => {
+  const summary = summarizeMeasurementPreview({
+    newCount: 1, unchangedCount: 2, changedCount: 1,
+    items: [
+      { row: 1, waterLevelCondition: "dynamic", status: "unchanged", changes: [] },
+      { row: 2, waterLevelCondition: "dynamic", status: "changed", changes: [
+        { field: "flowRate", previous: null, new: "99.9" },
+        { field: "isOperating", previous: true, new: false },
+        { field: "observations", previous: "v1.2", new: "Corregido." },
+      ] },
+    ],
+  }, [5, 9]);
+  assert.equal(summary.changedCount, 1);
+  assert.deepEqual(summary.changes.map((c) => `${c.row} ${c.level} ${c.field}: ${c.previous} → ${c.next}`), [
+    "9 ND Caudal: vacío → 99,9",
+    "9 ND En operación: Sí → No",
+    "9 ND Observaciones: v1.2 → Corregido.",
+  ]);
+  assert.equal(measurementUploadSummary("Pozo", { insertedCount: 2, skippedCount: 0 }), "Se cargaron 2 mediciones en el pozo Pozo.");
+  assert.equal(measurementUploadSummary("Pozo", { insertedCount: 0, skippedCount: 3, updatedCount: 1 }),
+    "Se cargaron 0 mediciones en el pozo Pozo. Se actualizó 1 medición ya guardada. 3 ya estaban guardadas sin cambios y no se duplicaron.");
 });

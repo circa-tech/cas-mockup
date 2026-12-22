@@ -1,0 +1,47 @@
+import type { IngestWellMeasurementPayload, MeasurementBatchPreview } from "../../services/wellsApi";
+
+/** One stored value a re-upload would replace, located by its workbook row. */
+export type MeasurementOverwriteChange = { row: number; level: string; field: string; previous: string; next: string };
+export type PendingMeasurementOverwrite = {
+  wellId: string;
+  wellName: string;
+  payloads: IngestWellMeasurementPayload[];
+  rowNumbers: number[];
+  newCount: number;
+  unchangedCount: number;
+  changedCount: number;
+  changes: MeasurementOverwriteChange[];
+};
+
+const fieldLabels: Record<string, string> = {
+  userRut: "RUT de quien mide", flowRate: "Caudal", waterTableDepth: "Nivel", totalizer: "Lectura Volumen",
+  pressure: "Presión", ph: "pH", conductivity: "Conductividad", isOperating: "En operación", observations: "Observaciones",
+};
+const levelLabels: Record<string, string> = { dynamic: "ND", static: "NE", unknown: "Nivel desconocido" };
+const display = (value: string | boolean | null) =>
+  value === null ? "vacío" : typeof value === "boolean" ? (value ? "Sí" : "No")
+    : /^\d+\.\d+$/.test(value) ? value.replace(".", ",") : value;
+
+/** Map the API preview (1-based payload rows) onto workbook rows and readable labels. */
+export const summarizeMeasurementPreview = (preview: MeasurementBatchPreview, rowNumbers: number[]) => ({
+  newCount: preview.newCount,
+  unchangedCount: preview.unchangedCount,
+  changedCount: preview.changedCount,
+  changes: preview.items.filter((item) => item.status === "changed").flatMap((item) => item.changes.map((change) => ({
+    row: rowNumbers[item.row - 1] ?? item.row,
+    level: item.waterLevelCondition ? levelLabels[item.waterLevelCondition] ?? item.waterLevelCondition : "",
+    field: fieldLabels[change.field] ?? change.field,
+    previous: display(change.previous),
+    next: display(change.new),
+  }))),
+});
+
+export const measurementUploadSummary = (
+  wellName: string,
+  result: { insertedCount: number; skippedCount: number; updatedCount?: number },
+) => [
+  `Se cargaron ${result.insertedCount} mediciones en el pozo ${wellName}.`,
+  result.updatedCount === 1 ? "Se actualizó 1 medición ya guardada."
+    : result.updatedCount ? `Se actualizaron ${result.updatedCount} mediciones ya guardadas.` : "",
+  result.skippedCount ? `${result.skippedCount} ya estaban guardadas sin cambios y no se duplicaron.` : "",
+].filter(Boolean).join(" ");

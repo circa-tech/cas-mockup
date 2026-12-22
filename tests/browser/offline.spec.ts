@@ -804,6 +804,12 @@ test("titular is optional at the well and absent from measurements", async ({ pa
   expect(saved?.waterRights).toEqual(expect.arrayContaining([expect.objectContaining({ holderName: "Titular derecho", holderRut: "12345678-5" })]));
 });
 
+/** Batch saves (not previews), with or without the overwrite flag. */
+const batchUrl = /\/api\/v1\/wells\/groundwater-measurements\/batch(\?.*)?$/;
+const noChanges = (route: { request: () => { postDataJSON: () => { measurements: unknown[] } } }) => ({
+  newCount: route.request().postDataJSON().measurements.length, unchangedCount: 0, changedCount: 0, items: [],
+});
+
 test("Excel import validates every row before one atomic submission", async ({ page, context }) => {
   await mockServices(context, () => false);
   const registry = { id: "well-1", name: "Pozo guardado", codigoObra: "OB-1", casId: "cas-1", casCode: "CAS", casName: "CAS", lat: -27.3, lng: -70.5, active: true };
@@ -811,7 +817,8 @@ test("Excel import validates every row before one atomic submission", async ({ p
   await context.route("**/api/v1/wells/registry/writable", (route) => route.fulfill({ json: ["well-1", "well-2"] }));
   await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ json: { well_id: "well-1", resolution: "native", points: [] } }));
   const submissions: { measurements: { wellId: string; credentials: Record<string, string>; groundwaterMeasurement: Record<string, unknown> }[] }[] = [];
-  await context.route("**/api/v1/wells/groundwater-measurements/batch", (route) => {
+  await context.route("**/api/v1/wells/groundwater-measurements/batch/preview", (route) => route.fulfill({ json: noChanges(route) }));
+  await context.route(batchUrl, (route) => {
     submissions.push(route.request().postDataJSON());
     return route.fulfill({ json: { insertedCount: 2, skippedCount: 0 } });
   });
@@ -1208,7 +1215,8 @@ test("Excel validation download maps server rows and clears after source changes
   await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ json: { well_id: "well-1", resolution: "native", points: [] } }));
   let submissions = 0;
   let releaseLateError: (() => Promise<void>) | undefined;
-  await context.route("**/api/v1/wells/groundwater-measurements/batch", (route) => {
+  await context.route("**/api/v1/wells/groundwater-measurements/batch/preview", (route) => route.fulfill({ json: noChanges(route) }));
+  await context.route(batchUrl, (route) => {
     submissions++;
     if (submissions === 4) return new Promise<void>((resolve) => {
       releaseLateError = async () => {
@@ -1271,12 +1279,61 @@ test("Excel validation download maps server rows and clears after source changes
   await page.getByRole("tab", { name: "Monitoreo de pozos", exact: true }).click();
   await page.getByLabel("Pozo seleccionado", { exact: true }).selectOption("well-1");
   await page.getByRole("tab", { name: "Agregar medición", exact: true }).click();
-  const lateResponse = page.waitForResponse("**/api/v1/wells/groundwater-measurements/batch");
+  const lateResponse = page.waitForResponse((response) => batchUrl.test(response.url()));
   await releaseLateError!();
   await (await lateResponse).finished();
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(page.locator(".csv-upload-box [role=alert]")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Descargar Excel con observaciones", exact: true })).toHaveCount(0);
+});
+
+test("re-uploading a workbook that changes stored values asks to confirm before overwriting", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  const registry = { id: "well-1", name: "Pozo guardado", codigoObra: "OB-1", casId: "cas-1", casCode: "CAS", casName: "CAS", lat: -27.3, lng: -70.5, active: true };
+  await context.route("**/api/v1/wells/registry/mine", (route) => route.fulfill({ json: [registry] }));
+  await context.route("**/api/v1/wells/registry/writable", (route) => route.fulfill({ json: ["well-1"] }));
+  await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ json: { well_id: "well-1", resolution: "native", points: [] } }));
+  await context.route("**/api/v1/wells/groundwater-measurements/batch/preview", (route) => route.fulfill({ json: {
+    newCount: 1, unchangedCount: 0, changedCount: 1,
+    items: [
+      { row: 1, waterLevelCondition: "dynamic", status: "changed", changes: [{ field: "flowRate", previous: "3.5", new: "4.25" }] },
+      { row: 2, waterLevelCondition: null, status: "new", changes: [] },
+    ],
+  } }));
+  const saves: string[] = [];
+  await context.route(batchUrl, (route) => {
+    saves.push(route.request().url());
+    return route.fulfill({ status: 201, json: { insertedCount: 1, skippedCount: 0, updatedCount: 1 } });
+  });
+  await signIn(page, false);
+  await page.getByRole("button", { name: "Pozos", exact: true }).click();
+  await page.getByRole("tab", { name: "Agregar medición", exact: true }).click();
+  const ExcelJS = (await import("exceljs")).default;
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Mediciones");
+  sheet.addRow(["Fecha y hora", "RUT de quien mide", "Caudal", "Totalizador"]);
+  sheet.getRow(4).values = ["01/01/2026 10:30", "12345678-5", "4,25", 100];
+  sheet.getRow(6).values = ["01/01/2026 11:30", "12345678-5", 4, 101];
+  const file = { name: "mediciones.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(await workbook.xlsx.writeBuffer()) };
+  await page.getByLabel("Pozo para la carga", { exact: true }).selectOption("well-1");
+  const upload = page.getByLabel("Planilla Excel de mediciones", { exact: true });
+  await upload.setInputFiles(file);
+  await page.getByRole("button", { name: "Cargar mediciones", exact: true }).click();
+  const review = page.getByRole("region", { name: "Cambios a datos guardados" });
+  await expect(review).toContainText("Esta planilla cambia 1 medición ya guardada.");
+  await expect(review).toContainText("Fila 4 (ND), Caudal: 3,5 → 4,25");
+  await expect(review).toContainText("1 nuevas · 0 sin cambios · 1 con cambios");
+  expect(saves).toHaveLength(0);
+  await review.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(review).toHaveCount(0);
+  expect(saves).toHaveLength(0);
+  await upload.setInputFiles(file);
+  await page.getByRole("button", { name: "Cargar mediciones", exact: true }).click();
+  await review.getByRole("button", { name: "Confirmar y guardar cambios", exact: true }).click();
+  await expect(page.getByText("Se cargaron 1 mediciones en el pozo Pozo guardado. Se actualizó 1 medición ya guardada.", { exact: true })).toBeVisible();
+  await expect(review).toHaveCount(0);
+  expect(saves).toHaveLength(1);
+  expect(saves[0]).toContain("overwrite=true");
 });
 
 test("well creation shows distinct diagnostics for API responses and a missing response", async ({ page, context }) => {

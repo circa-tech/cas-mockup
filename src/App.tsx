@@ -248,6 +248,8 @@ export default function App() {
               onWellMeasurementChange={app.handleWellMeasurementChange}
               onWellMeasurementValidationClear={app.clearWellMeasurementValidation}
               wellMeasurementValidationReport={app.wellMeasurementValidationReport}
+              wellMeasurementOverwrite={app.wellMeasurementOverwrite}
+              onWellMeasurementOverwriteConfirm={app.confirmWellMeasurementOverwrite}
               onWellMeasurementExcelUpload={app.handleWellMeasurementExcelUpload}
               onWellMeasurementSubmit={app.handleWellMeasurementSubmit}
               onSelectWell={app.setSelectedWellId}

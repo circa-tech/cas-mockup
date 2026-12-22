@@ -1,4 +1,5 @@
 import { type FormEvent, lazy, useEffect, useState } from "react";
+import type { PendingMeasurementOverwrite } from "./measurementOverwrite";
 import type { WellMapPoint } from "../../data/mockupData";
 import { fetchWritableWellIds, type WellRegistryEntry } from "../../services/wellsApi";
 import { useQuery } from "@tanstack/react-query";
@@ -35,6 +36,8 @@ export function WellsView({
   onWellMeasurementExcelUpload,
   onWellMeasurementValidationClear,
   wellMeasurementValidationReport,
+  wellMeasurementOverwrite,
+  onWellMeasurementOverwriteConfirm,
   onWellMeasurementSubmit,
   onSelectWell,
   selectedWellId,
@@ -71,6 +74,8 @@ export function WellsView({
   onWellMeasurementChange: (next: Partial<WellMeasurementFormState>) => void;
   onWellMeasurementValidationClear: () => void;
   wellMeasurementValidationReport: MeasurementValidationReport | null;
+  wellMeasurementOverwrite: PendingMeasurementOverwrite | null;
+  onWellMeasurementOverwriteConfirm: () => Promise<boolean>;
   onWellMeasurementExcelUpload: (file: File, uploadWellId: string) => Promise<boolean>;
   onWellMeasurementSubmit: (event: FormEvent<HTMLFormElement>, userRut: string) => void;
   onSelectWell: (wellId: string) => void;
@@ -205,6 +210,8 @@ export function WellsView({
           onExcelUpload={onWellMeasurementExcelUpload}
           onValidationClear={onWellMeasurementValidationClear}
           validationReport={wellMeasurementValidationReport}
+          overwrite={wellMeasurementOverwrite}
+          onOverwriteConfirm={onWellMeasurementOverwriteConfirm}
           onSubmit={onWellMeasurementSubmit}
         />
       </div>

@@ -14,6 +14,7 @@ import {
   fetchWritableWellIds,
   ingestWellMeasurement,
   ingestWellMeasurementsBatch,
+  previewWellMeasurementsBatch,
   updateWellRegistryEntry,
   type CatchmentStatus,
   type CreateWellRegistryEntryPayload,
@@ -23,6 +24,7 @@ import {
 import type { RemoteLoadStatus } from "../../types/remote";
 import { toRemoteErrorMessage } from "../../app/remoteError";
 import { dateInChile } from "../../utils/date";
+import { measurementUploadSummary, summarizeMeasurementPreview, type PendingMeasurementOverwrite } from "./measurementOverwrite";
 import { findMeasurementSheet, parseMeasurementWorkbook, readMeasurementFile, type MeasurementValidationReport } from "./measurementWorkbook";
 import { workbookUploadErrorMessage, workbookUploadIssues } from "./measurementErrors";
 import { reportWellCreationFailure } from "./wellCreationErrors";
@@ -289,6 +291,7 @@ export function useWellsController({
     useState<string | null>(null);
   const uploadGeneration = useRef(0);
   const [wellMeasurementValidationReport, setWellMeasurementValidationReport] = useState<MeasurementValidationReport | null>(null);
+  const [wellMeasurementOverwrite, setWellMeasurementOverwrite] = useState<PendingMeasurementOverwrite | null>(null);
   const [wellRegistryForm, setWellRegistryForm] =
     useState<WellRegistryFormState>(emptyWellRegistryForm);
   const [wellMeasurementForm, setWellMeasurementForm] =
@@ -297,6 +300,7 @@ export function useWellsController({
   const clearWellMeasurementValidation = useCallback(() => {
     uploadGeneration.current++;
     setWellMeasurementValidationReport(null);
+    setWellMeasurementOverwrite(null);
     setWellMeasurementExcelMessage(null);
     setWellMeasurementExcelStatus("idle");
   }, []);
@@ -548,6 +552,7 @@ export function useWellsController({
     setWellMeasurementExcelStatus("loading");
     setWellMeasurementExcelMessage(null);
     setWellMeasurementValidationReport(null);
+    setWellMeasurementOverwrite(null);
     let workbook: MeasurementValidationReport["workbook"] | undefined;
     let rowNumbers: number[] = [];
     try {
@@ -561,12 +566,18 @@ export function useWellsController({
       }
       const parsed = parseMeasurementWorkbook(workbook, wellRegistryEntries, selectedWell.id);
       rowNumbers = parsed.rowNumbers;
+      // Validate on the server and find stored values this file would replace.
+      const preview = summarizeMeasurementPreview(await previewWellMeasurementsBatch(authIdToken, parsed.payloads), rowNumbers);
+      if (!isCurrentUpload()) return false;
+      if (preview.changedCount > 0) {
+        setWellMeasurementOverwrite({ wellId: selectedWell.id, wellName: selectedWell.name, payloads: parsed.payloads, rowNumbers, ...preview });
+        setWellMeasurementExcelStatus("idle");
+        return false;
+      }
       const result = await ingestWellMeasurementsBatch(authIdToken, parsed.payloads);
       if (!isCurrentUpload()) return false;
       setWellMeasurementExcelStatus("ready");
-      setWellMeasurementExcelMessage(
-        `Se cargaron ${result.insertedCount} mediciones en el pozo ${selectedWell.name}.${result.skippedCount ? ` ${result.skippedCount} ya estaban guardadas y no se duplicaron.` : ""}`,
-      );
+      setWellMeasurementExcelMessage(measurementUploadSummary(selectedWell.name, result));
       // A failed summary refresh must not report a committed batch as unsuccessful.
       await refreshWells().catch(() => undefined);
       return isCurrentUpload();
@@ -582,7 +593,36 @@ export function useWellsController({
     }
   };
 
+  /** Save a reviewed upload whose rows replace stored values. */
+  const confirmWellMeasurementOverwrite = async () => {
+    const pending = wellMeasurementOverwrite;
+    if (!authIdToken || !pending) return false;
+    const generation = ++uploadGeneration.current;
+    const isCurrentUpload = () => generation === uploadGeneration.current;
+    setWellMeasurementExcelStatus("loading");
+    setWellMeasurementExcelMessage(null);
+    try {
+      const result = await ingestWellMeasurementsBatch(authIdToken, pending.payloads);
+      if (!isCurrentUpload()) return false;
+      setWellMeasurementOverwrite(null);
+      setWellMeasurementExcelStatus("ready");
+      setWellMeasurementExcelMessage(measurementUploadSummary(pending.wellName, result));
+      await refreshWells().catch(() => undefined);
+      return isCurrentUpload();
+    } catch (error) {
+      if (!isCurrentUpload()) return false;
+      setWellMeasurementOverwrite(null);
+      setWellMeasurementExcelStatus("error");
+      setWellMeasurementExcelMessage(error instanceof ApiRequestError && error.status === 409
+        ? "Las mediciones del pozo cambiaron mientras revisabas la carga. No se guardó nada. Vuelve a cargar la planilla para revisar los cambios."
+        : workbookUploadErrorMessage(error, pending.rowNumbers));
+      return false;
+    }
+  };
+
   return {
+    confirmWellMeasurementOverwrite,
+    wellMeasurementOverwrite,
     handleWellMeasurementChange: (next: Partial<WellMeasurementFormState>) =>
       setWellMeasurementForm((previous) => ({ ...previous, ...next })),
     handleWellMeasurementExcelUpload,

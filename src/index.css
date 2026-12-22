@@ -5250,3 +5250,27 @@ body {
 
 /* "Hoy": at most 4 cards per row */
 .meteo-detail-panel .meteo-today-grid { grid-template-columns: repeat(auto-fill, minmax(max(220px, calc((100% - 30px) / 4)), 1fr)); }
+
+/* CIRCA-208: review of stored values a workbook would replace. */
+.measurement-overwrite {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--warning);
+  border-left-width: 4px;
+  border-radius: 8px;
+}
+
+.measurement-overwrite ul {
+  max-height: 220px;
+  margin: 0;
+  padding-left: 18px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.measurement-overwrite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
