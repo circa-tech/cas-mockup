@@ -5,6 +5,7 @@ const columns: Record<string, string> = {
   wellId: "Pozo", well_id: "Pozo", measurementDate: "Fecha y hora", measurement_date: "Fecha y hora",
   measurementTime: "Fecha y hora", measurement_time: "Fecha y hora", flowRate: "Caudal (L/s)", flow_rate: "Caudal (L/s)",
   waterTableDepth: "Nivel (m)", water_table_depth: "Nivel (m)", waterLevelCondition: "Tipo", water_level_condition: "Tipo",
+  staticWaterTableDepth: "NE (m)", static_water_table_depth: "NE (m)", dynamicWaterTableDepth: "ND (m)", dynamic_water_table_depth: "ND (m)",
   userRut: "RUT de quien mide", user_rut: "RUT de quien mide", totalizer: "Totalizador", pressure: "Presión", ph: "pH",
   conductivity: "Conductividad", observations: "Observaciones", isOperating: "En operación", is_operating: "En operación",
 };
