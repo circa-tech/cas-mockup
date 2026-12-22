@@ -4,6 +4,7 @@ import { createMeasurementTemplate, parseMeasurementWorkbook, parseMeasurementDa
 import { writeWorkbook, readWorkbook, createWorkbook, excelDateFormat } from "../src/utils/workbook";
 import { toApiMeasurement } from "../src/services/wellMeasurementApiPayload";
 import { measurementUploadSummary, summarizeMeasurementPreview } from "../src/features/wells/measurementOverwrite";
+import { filterRegistryEntries } from "../src/features/wells/wellRegistrySearch";
 import { normalizeMeasurementNumber } from "../src/features/wells/measurementNumbers";
 import { workbookUploadErrorMessage, workbookUploadIssues } from "../src/features/wells/measurementErrors";
 import { ApiRequestError } from "../src/services/apiError";
@@ -453,4 +454,20 @@ test("a water sample more than 60 days from its visit is a warning, not an error
   assert.deepEqual(warnings.map((warning) => [warning.row, warning.column]), [[2, "Fecha-Hora calidad de agua"], [3, "Fecha-Hora calidad de agua"]]);
   assert.match(warnings[0].message, /La muestra de calidad \(16-09-2024\) está a 364 días de la visita \(15-09-2025\)\. Revisa la fecha, especialmente el año\./);
   assert.match(warnings[1].message, /a 61 días/);
+});
+
+test("registry search ignores accents and case and matches every word across name, code, CAS and holder", () => {
+  const entries = [
+    { id: "1", name: "Santa Rosa 2", codigoObra: "OB-9999-111", casCode: "CAS2", casName: "Copiapó Norte", titularName: "Agrícola Ñandú", titularRut: "76.111.111-1" },
+    { id: "2", name: "Santa Rosa 2", codigoObra: null, casCode: "CAS2", casName: "Copiapó Norte", titularName: null, titularRut: null },
+    { id: "3", name: "Pozo Él Árbol", codigoObra: "OB-1", casCode: "CAS1", casName: "Tierra Amarilla", titularName: null, titularRut: null },
+  ];
+  assert.deepEqual(filterRegistryEntries(entries, "").map((e) => e.id), ["1", "2", "3"]);
+  assert.deepEqual(filterRegistryEntries(entries, "  SANTA   rosa ").map((e) => e.id), ["1", "2"]);
+  assert.deepEqual(filterRegistryEntries(entries, "santa sin codigo").map((e) => e.id), ["2"]);
+  assert.deepEqual(filterRegistryEntries(entries, "9999-111").map((e) => e.id), ["1"]);
+  assert.deepEqual(filterRegistryEntries(entries, "nandu").map((e) => e.id), ["1"]);
+  assert.deepEqual(filterRegistryEntries(entries, "el arbol amarilla").map((e) => e.id), ["3"]);
+  assert.deepEqual(filterRegistryEntries(entries, "copiapo cas2").map((e) => e.id), ["1", "2"]);
+  assert.deepEqual(filterRegistryEntries(entries, "inexistente"), []);
 });

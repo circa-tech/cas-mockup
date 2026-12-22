@@ -1,10 +1,11 @@
 import { useConfirmationDialog } from "../../components/useConfirmationDialog";
-import { MapPinned, Pencil, Plus, Trash2 } from "lucide-react";
+import { MapPinned, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { FormEvent, ReactNode, lazy, useState } from "react";
 import type { CasOrganization, WellRegistryEntry } from "../../services/wellsApi";
 import type { RemoteLoadStatus } from "../../types/remote";
 import type { WellRegistryFormState } from "./wellsView.types";
 import { geographicToUtm, parseUtmZone, utmToGeographic } from "./coordinateConversion";
+import { REGISTRY_PAGE_SIZE, filterRegistryEntries } from "./wellRegistrySearch";
 
 const StatusLeafletMap = lazy(() =>
   import("../../components/StatusLeafletMap").then((module) => ({
@@ -155,6 +156,10 @@ export function WellRegistryEditor({
 }: RegistryEditorProps) {
   const { confirm, confirmationDialog } = useConfirmationDialog();
   const [editingWellId, setEditingWellId] = useState<string | null>(null);
+  const [registryQuery, setRegistryQuery] = useState("");
+  const [registryLimit, setRegistryLimit] = useState(REGISTRY_PAGE_SIZE);
+  const matchingEntries = filterRegistryEntries(entries, registryQuery);
+  const visibleEntries = matchingEntries.slice(0, registryLimit);
   const previewLat = Number.parseFloat(form.lat);
   const previewLng = Number.parseFloat(form.lng);
   const hasPreviewLocation = Number.isFinite(previewLat) && Number.isFinite(previewLng);
@@ -747,7 +752,25 @@ export function WellRegistryEditor({
 
       {entries.length > 0 && (
         <div className="registry-list">
-          {entries.slice(0, 6).map((entry) => (
+          <label className="registry-search">
+            <Search size={16} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Buscar pozo"
+              placeholder="Buscar por nombre, código de obra, CAS o titular"
+              value={registryQuery}
+              onChange={(event) => {
+                setRegistryQuery(event.target.value);
+                setRegistryLimit(REGISTRY_PAGE_SIZE);
+              }}
+            />
+          </label>
+          <small className="registry-count" role="status">
+            {matchingEntries.length === 0
+              ? "Ningún pozo coincide con la búsqueda."
+              : `Mostrando ${visibleEntries.length} de ${matchingEntries.length} ${matchingEntries.length === 1 ? "pozo" : "pozos"}${registryQuery.trim() ? ` (de ${entries.length} en total)` : ""}.`}
+          </small>
+          {visibleEntries.map((entry) => (
             <div className="registry-row" key={entry.id}>
               <div>
                 <strong>{entry.name}</strong>
@@ -792,6 +815,11 @@ export function WellRegistryEditor({
               )}
             </div>
           ))}
+          {matchingEntries.length > visibleEntries.length && (
+            <button type="button" className="registry-more" onClick={() => setRegistryLimit((limit) => limit + REGISTRY_PAGE_SIZE)}>
+              Mostrar {Math.min(REGISTRY_PAGE_SIZE, matchingEntries.length - visibleEntries.length)} más
+            </button>
+          )}
         </div>
       )}
     </>
