@@ -360,7 +360,7 @@ export function WellMeasurementIngestPanel({
             <Upload size={16} />
             {excelStatus === "loading" ? "Cargando..." : "Cargar mediciones"}
           </button>
-          <small>Máximo 1.000 mediciones y 5 MiB. Se guardan todas juntas solo si no hay errores.</small>
+          <small>Máximo 1.000 mediciones y 5 MiB. Se guardan todas juntas solo si no hay errores. También puedes cargar la planilla propia del pozo si su primera fila tiene los encabezados Año, Mes, Día, NE, ND, Q, Lectura Volumen y Rut de quien mide.</small>
           {templateError && <p role="alert">{templateError}</p>}
           {activeValidationReport && excelStatus === "error" && (
             <>

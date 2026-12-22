@@ -23,7 +23,7 @@ import {
 import type { RemoteLoadStatus } from "../../types/remote";
 import { toRemoteErrorMessage } from "../../app/remoteError";
 import { dateInChile } from "../../utils/date";
-import { parseMeasurementWorkbook, readMeasurementFile, normalizeHeader, type MeasurementValidationReport } from "./measurementWorkbook";
+import { findMeasurementSheet, parseMeasurementWorkbook, readMeasurementFile, type MeasurementValidationReport } from "./measurementWorkbook";
 import { workbookUploadErrorMessage, workbookUploadIssues } from "./measurementErrors";
 import { reportWellCreationFailure } from "./wellCreationErrors";
 import type { WellMeasurementFormState, WellRegistryFormState } from "./WellsView";
@@ -567,7 +567,7 @@ export function useWellsController({
       setWellMeasurementExcelStatus("error");
       setWellMeasurementExcelMessage(workbookUploadErrorMessage(error, rowNumbers));
       const { issues, total } = workbookUploadIssues(error, rowNumbers);
-      if (selectedWell && workbook?.worksheets.some((sheet) => normalizeHeader(sheet.name) === "mediciones") && issues.length) {
+      if (selectedWell && workbook && findMeasurementSheet(workbook) && issues.length) {
         setWellMeasurementValidationReport({ workbook, issues, total, filename: file.name, selectedWell });
       }
       return false;

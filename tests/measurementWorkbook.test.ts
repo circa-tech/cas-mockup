@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createMeasurementTemplate, parseMeasurementWorkbook, parseMeasurementDate, readMeasurementFile, MeasurementWorkbookError, createMeasurementValidationWorkbook, validationNotesHeader } from "../src/features/wells/measurementWorkbook";
-import { writeWorkbook, readWorkbook } from "../src/utils/workbook";
+import { writeWorkbook, readWorkbook, createWorkbook, excelDateFormat } from "../src/utils/workbook";
+import { toApiMeasurement } from "../src/services/wellMeasurementApiPayload";
 import { normalizeMeasurementNumber } from "../src/features/wells/measurementNumbers";
 import { workbookUploadErrorMessage, workbookUploadIssues } from "../src/features/wells/measurementErrors";
 import { ApiRequestError } from "../src/services/apiError";
@@ -9,20 +10,41 @@ import { ApiRequestError } from "../src/services/apiError";
 const now = new Date("2026-11-07T12:00:00Z");
 const wells = [{ id: "a", name: "Pozo Norte", codigoObra: "OB-1" }, { id: "b", name: "Pozo Sur", codigoObra: "OB-2" }];
 const data = { date: new Date("2026-11-01T10:30:00Z"), userRut: "12345678-5", flowRate: "3,123456789123456789", totalizer: "999999999999999", waterTableDepth: 0, waterLevelCondition: "ESTÁTICO", pressure: null, ph: 7, conductivity: "9999999999,9", isOperating: "sí", observations: "Dato de terreno" };
+/** The first CAS template (v1: «Fecha y hora» and «Nivel» + «Tipo»), which users may still upload. */
+const legacyFields = [
+  ["date", "Fecha y hora *"], ["userRut", "RUT de quien mide *"], ["flowRate", "Caudal (L/s) *"], ["waterTableDepth", "Nivel (m)"],
+  ["waterLevelCondition", "Tipo"], ["totalizer", "Totalizador *"], ["pressure", "Presión"], ["ph", "pH"], ["conductivity", "Conductividad"],
+  ["isOperating", "En operación"], ["observations", "Observaciones"],
+] as const;
+const legacyTemplate = async () => {
+  const workbook = await createWorkbook();
+  const sheet = workbook.addWorksheet("Mediciones");
+  const example = { date: new Date("2026-11-06T10:30:00Z"), userRut: "12.345.678-5", flowRate: 3.5, waterTableDepth: 12.75, waterLevelCondition: "Dinámico", totalizer: 1250, pressure: 2.15, ph: 7.2, conductivity: 850.25, isOperating: "Sí", observations: "Medición de ejemplo: modifica esta fila o agrega tus mediciones debajo." };
+  workbook.creator = "CAS";
+  workbook.description = JSON.stringify({ template: "cas-mediciones", version: 1, example: JSON.stringify(Object.fromEntries(legacyFields.map(([id]) => [id, example[id] instanceof Date ? example[id].toISOString() : example[id]]))) });
+  sheet.columns = legacyFields.map(([key, header]) => ({ key, header, width: 25 }));
+  sheet.addRow(example);
+  sheet.getColumn("date").numFmt = excelDateFormat;
+  const instructions = workbook.addWorksheet("Instrucciones");
+  instructions.addRow(["Completa Mediciones. No cambies los nombres de las columnas ni agregues o borres columnas."]);
+  instructions.addRow(["La fila gris es un ejemplo: si no la modificas, se ignora."]);
+  instructions.addRow(["Todas las mediciones se cargarán en el pozo Pozo Norte."]);
+  instructions.addRow(["Máximo: 1.000 mediciones y 5 MiB. Si hay errores, no se guarda ninguna medición."]);
+  instructions.addRow([]);
+  instructions.addRow(["Campo", "¿Obligatorio?", "Qué significa", "Formato o valores permitidos", "Ejemplo"]);
+  for (const [, header] of legacyFields) instructions.addRow([header.replace(" *", "")]);
+  return workbook;
+};
 const prepare = async () => {
-  const workbook = await createMeasurementTemplate(wells[0], now);
+  const workbook = await legacyTemplate();
   const sheet = workbook.getWorksheet("Mediciones")!;
   sheet.getRow(3).values = data;
   return { workbook, sheet };
 };
 const filename = (bytes: Uint8Array, name = "mediciones.xlsx") => new File([new Uint8Array(bytes).buffer], name);
 
-test("template has required styling, dropdown, instructions and a reliable unchanged example marker", async () => {
-  const { workbook, sheet } = await prepare();
-  assert.deepEqual(workbook.worksheets.map((sheet) => sheet.name), ["Mediciones", "Instrucciones"]);
-  assert.equal(sheet.getCell("A1").text, "Fecha y hora *");
-  assert.notDeepEqual(sheet.getCell("A1").fill, sheet.getCell("D1").fill);
-  assert.deepEqual(sheet.getRow(2).getCell("waterLevelCondition").dataValidation.formulae, ['"Estático,Dinámico"']);
+test("legacy v1 files keep working: unchanged example skipped, single level column with its type", async () => {
+  const { workbook } = await prepare();
   const reopened = await readWorkbook(new Uint8Array(await writeWorkbook(workbook)).buffer);
   const result = parseMeasurementWorkbook(reopened, wells, "a", now);
   assert.equal(result.payloads.length, 1);
@@ -32,6 +54,7 @@ test("template has required styling, dropdown, instructions and a reliable uncha
   assert.equal(result.payloads[0].waterTableDepth, "0");
   assert.equal(result.payloads[0].waterLevelCondition, "static");
   assert.equal(result.payloads[0].userRut, "12345678-5");
+  assert.equal("staticWaterTableDepth" in result.payloads[0], false);
 });
 
 test("selected well owns every row and template omits Pozo; changing example makes it real", async () => {
@@ -285,4 +308,97 @@ test("very long invalid values remain intact while correction notes fit in an Ex
   assert.ok(review.getCell("L3").text.length < 32767);
   assert.match(review.getCell("L3").text, /Caudal/);
   assert.match(review.getCell("L3").text, /Presión/);
+});
+
+test("v2 template follows the well sheet: date parts, NE and ND, unchanged example ignored", async () => {
+  const workbook = await createMeasurementTemplate(wells[0], now);
+  const sheet = workbook.getWorksheet("Mediciones")!;
+  assert.deepEqual((sheet.getRow(1).values as unknown[]).slice(1), ["Año *", "Mes *", "Día *", "Hora", "NE (m)", "ND (m)", "Q (l/s) *", "Lectura Volumen (m3) *", "Rut de quien mide *", "Fecha-Hora calidad de agua", "pH", "Conductividad (mS/cm)", "En operación", "Observaciones", "Presión (bar)"]);
+  assert.match(workbook.getWorksheet("Instrucciones")!.getCell("A3").text, /pozo Pozo Norte/);
+  const reopened = await readWorkbook(new Uint8Array(await writeWorkbook(workbook)).buffer);
+  assert.throws(() => parseMeasurementWorkbook(reopened, wells, "a", now), /ejemplo sin modificar se ignora/);
+  reopened.getWorksheet("Mediciones")!.getCell("N2").value = "Visita real";
+  const [payload] = parseMeasurementWorkbook(reopened, wells, "a", now).payloads;
+  assert.equal(payload.measurementDate, "2026-11-06");
+  assert.equal(payload.measurementTime, "10:30:00");
+  assert.equal(payload.staticWaterTableDepth, "12.4");
+  assert.equal(payload.dynamicWaterTableDepth, "15.75");
+  assert.equal(payload.waterTableDepth, null);
+  assert.equal(payload.waterLevelCondition, null);
+  assert.equal(payload.totalizer, "1250");
+  assert.equal(payload.conductivity, "1.25");
+});
+
+/** A well's own workbook as field staff keep it (sheet «Hoja2» among others). */
+const wellWorkbook = async (rows: unknown[][]) => {
+  const workbook = await createWorkbook();
+  workbook.addWorksheet("Antecedentes").getCell("A1").value = "Pozo Santa Rosa";
+  const level = workbook.addWorksheet("Variacion de nivel");
+  level.addRow(["Año", "Fecha", "Nivel Estático(m)", "Nivel Dinámico (m)"]);
+  const sheet = workbook.addWorksheet("Hoja2");
+  sheet.addRow(["Año", "Mes", "Dia", "Hora", "NE(m)", "ND(m)", "Q (l/s)", "Lectura Volumen", "Volumen parcial (m3)", "Volumen acumulado (m3)", "Rut de quien mide", "Fecha-Hora calidad de agua", "pH", "Conductividad", "En Operación", "Observaciones"]);
+  for (const row of rows) sheet.addRow(row);
+  return { workbook, sheet };
+};
+const visit = (overrides: Record<number, unknown> = {}) => {
+  const row: unknown[] = [2025, 9, 15, new Date(Date.UTC(1899, 11, 30, 10, 30)), 3.2, 3.97, 47.21, 3644518, { formula: "H3-H2" }, { formula: "I3" }, "11.111.111-1", new Date("2025-09-15T14:55:00Z"), 7.02, 1.29, "Si", null];
+  for (const [index, value] of Object.entries(overrides)) row[Number(index)] = value;
+  return row;
+};
+
+test("a well's own workbook is found by its headers; month-only rows, merged years and volume columns are ignored", async () => {
+  const { workbook, sheet } = await wellWorkbook([[2025, 8, null, null, null, null, null, 0], visit(), [null, 10], visit({ 1: 11, 2: 3, 3: null, 4: "-", 5: 4.1, 11: new Date("2025-11-04T09:00:00Z"), 13: "NA" })]);
+  sheet.mergeCells("A2:A5");
+  const reopened = await readWorkbook(new Uint8Array(await writeWorkbook(workbook)).buffer);
+  const { payloads, rowNumbers } = parseMeasurementWorkbook(reopened, wells, "a", now);
+  assert.deepEqual(rowNumbers, [3, 5]);
+  assert.deepEqual(payloads.map((row) => [row.measurementDate, row.measurementTime]), [["2025-09-15", "10:30:00"], ["2025-11-03", "12:00:00"]]);
+  assert.deepEqual([payloads[0].staticWaterTableDepth, payloads[0].dynamicWaterTableDepth], ["3.2", "3.97"]);
+  assert.deepEqual([payloads[1].staticWaterTableDepth, payloads[1].dynamicWaterTableDepth], [null, "4.1"]);
+  assert.equal(payloads[0].isOperating, true);
+  assert.equal(payloads[0].observations, null, "a sample taken on the visit day needs no note");
+  assert.equal(payloads[1].conductivity, null);
+  assert.equal(payloads[1].observations, "Muestra de calidad de agua: 04-11-2025 09:00.");
+  assert.equal(payloads[0].userRut, "11111111-1");
+});
+
+test("well workbooks: a 0 reading is «not read», µS/cm conductivity and invalid dates are rejected", async () => {
+  const { workbook } = await wellWorkbook([
+    visit({ 7: 0 }),
+    visit({ 2: 16, 13: 1290 }),
+    visit({ 1: 2, 2: 30 }),
+    visit({ 2: 17, 3: "25:00" }),
+    visit({ 2: 18, 4: null, 5: null }),
+  ]);
+  assert.throws(() => parseMeasurementWorkbook(workbook, wells, "a", now), (error: unknown) => {
+    assert.ok(error instanceof MeasurementWorkbookError);
+    const text = error.issues.map((issue) => `${issue.row}|${issue.column}|${issue.message}`);
+    assert.ok(text.some((line) => /^2\|Lectura Volumen\|.*no se leyó/.test(line)), text.join("\n"));
+    assert.ok(text.some((line) => /^3\|Conductividad\|.*µS\/cm/.test(line)), text.join("\n"));
+    assert.ok(text.some((line) => /^4\|Dia\|.*no existe/.test(line)), text.join("\n"));
+    assert.ok(text.some((line) => /^5\|Hora\|.*no es una hora válida/.test(line)), text.join("\n"));
+    assert.equal(error.issues.length, 4, "a visit with no level is still valid");
+    return true;
+  });
+});
+
+test("NE/ND and Nivel/Tipo cannot be mixed, and a sheet uses one date layout", async () => {
+  const { workbook, sheet } = await wellWorkbook([visit()]);
+  sheet.getCell("Q1").value = "Nivel (m)";
+  sheet.getCell("Q2").value = 5;
+  assert.throws(() => parseMeasurementWorkbook(workbook, wells, "a", now), /NE y ND, o Nivel con Tipo/);
+  sheet.getCell("Q1").value = "Fecha y hora";
+  assert.throws(() => parseMeasurementWorkbook(workbook, wells, "a", now), /Fecha y hora o las columnas Año, Mes y Día/);
+  const unrelated = await createWorkbook();
+  unrelated.addWorksheet("Datos").addRow(["Año", "Caudal autorizado"]);
+  assert.throws(() => parseMeasurementWorkbook(unrelated, wells, "a", now), /No encontramos la hoja de mediciones/);
+});
+
+test("both levels travel to the API as separate fields; legacy payloads keep their shape", () => {
+  const base = { wellId: "a", userRut: "11.111.111-1", measurementDate: "2025-09-15", measurementTime: "10:30:00", flowRate: "47.21", totalizer: "3644518", waterTableDepth: null, waterLevelCondition: null, pressure: null, ph: null, conductivity: null, isOperating: true, observations: null };
+  const split = toApiMeasurement({ ...base, staticWaterTableDepth: "3,2", dynamicWaterTableDepth: null }).groundwaterMeasurement;
+  assert.equal(split.staticWaterTableDepth, "3.2");
+  assert.equal(split.dynamicWaterTableDepth, null);
+  assert.equal(split.waterTableDepth, null);
+  assert.equal("staticWaterTableDepth" in toApiMeasurement(base).groundwaterMeasurement, false);
 });
