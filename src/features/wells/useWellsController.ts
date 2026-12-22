@@ -569,8 +569,8 @@ export function useWellsController({
       // Validate on the server and find stored values this file would replace.
       const preview = summarizeMeasurementPreview(await previewWellMeasurementsBatch(authIdToken, parsed.payloads), rowNumbers);
       if (!isCurrentUpload()) return false;
-      if (preview.changedCount > 0) {
-        setWellMeasurementOverwrite({ wellId: selectedWell.id, wellName: selectedWell.name, payloads: parsed.payloads, rowNumbers, ...preview });
+      if (preview.changedCount > 0 || parsed.warnings.length > 0) {
+        setWellMeasurementOverwrite({ wellId: selectedWell.id, wellName: selectedWell.name, payloads: parsed.payloads, rowNumbers, warnings: parsed.warnings, ...preview });
         setWellMeasurementExcelStatus("idle");
         return false;
       }

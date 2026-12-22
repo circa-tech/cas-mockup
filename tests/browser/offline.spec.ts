@@ -1319,7 +1319,7 @@ test("re-uploading a workbook that changes stored values asks to confirm before 
   const upload = page.getByLabel("Planilla Excel de mediciones", { exact: true });
   await upload.setInputFiles(file);
   await page.getByRole("button", { name: "Cargar mediciones", exact: true }).click();
-  const review = page.getByRole("region", { name: "Cambios a datos guardados" });
+  const review = page.getByRole("region", { name: "Revisión antes de guardar" });
   await expect(review).toContainText("Esta planilla cambia 1 medición ya guardada.");
   await expect(review).toContainText("Fila 4 (ND), Caudal: 3,5 → 4,25");
   await expect(review).toContainText("1 nuevas · 0 sin cambios · 1 con cambios");
@@ -1334,6 +1334,39 @@ test("re-uploading a workbook that changes stored values asks to confirm before 
   await expect(review).toHaveCount(0);
   expect(saves).toHaveLength(1);
   expect(saves[0]).toContain("overwrite=true");
+});
+
+test("a water sample far from its visit is saved only after the user confirms it", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  const registry = { id: "well-1", name: "Pozo guardado", codigoObra: "OB-1", casId: "cas-1", casCode: "CAS", casName: "CAS", lat: -27.3, lng: -70.5, active: true };
+  await context.route("**/api/v1/wells/registry/mine", (route) => route.fulfill({ json: [registry] }));
+  await context.route("**/api/v1/wells/registry/writable", (route) => route.fulfill({ json: ["well-1"] }));
+  await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ json: { well_id: "well-1", resolution: "native", points: [] } }));
+  await context.route("**/api/v1/wells/groundwater-measurements/batch/preview", (route) => route.fulfill({ json: noChanges(route) }));
+  const saves: { measurements: { groundwaterMeasurement: Record<string, unknown> }[] }[] = [];
+  await context.route(batchUrl, (route) => {
+    saves.push(route.request().postDataJSON());
+    return route.fulfill({ status: 201, json: { insertedCount: 1, skippedCount: 0, updatedCount: 0 } });
+  });
+  await signIn(page, false);
+  await page.getByRole("button", { name: "Pozos", exact: true }).click();
+  await page.getByRole("tab", { name: "Agregar medición", exact: true }).click();
+  const ExcelJS = (await import("exceljs")).default;
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Hoja2");
+  sheet.addRow(["Año", "Mes", "Dia", "Hora", "ND(m)", "Rut de quien mide", "Fecha-Hora calidad de agua", "pH"]);
+  sheet.addRow([2026, 3, 11, null, 4.1, "12.345.678-5", new Date("2025-03-24T14:35:00Z"), 7.1]);
+  await page.getByLabel("Pozo para la carga", { exact: true }).selectOption("well-1");
+  await page.getByLabel("Planilla Excel de mediciones", { exact: true }).setInputFiles({ name: "pozo.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(await workbook.xlsx.writeBuffer()) });
+  await page.getByRole("button", { name: "Cargar mediciones", exact: true }).click();
+  const review = page.getByRole("region", { name: "Revisión antes de guardar" });
+  await expect(review).toContainText("Revisa este dato antes de guardar.");
+  await expect(review).toContainText("Fila 2, «Fecha-Hora calidad de agua»: La muestra de calidad (24-03-2025) está a 352 días de la visita (11-03-2026).");
+  expect(saves).toHaveLength(0);
+  await review.getByRole("button", { name: "Guardar de todos modos", exact: true }).click();
+  await expect(page.getByText("Se cargaron 1 mediciones en el pozo Pozo guardado.", { exact: true })).toBeVisible();
+  expect(saves).toHaveLength(1);
+  expect(saves[0].measurements[0].groundwaterMeasurement.qualitySampledAt).toBe("2025-03-24T14:35:00");
 });
 
 test("well creation shows distinct diagnostics for API responses and a missing response", async ({ page, context }) => {
