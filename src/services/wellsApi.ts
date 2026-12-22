@@ -523,17 +523,48 @@ export const ingestWellMeasurement = async (
   await invalidateWells(idToken);
 };
 
+export type MeasurementBatchPreview = {
+  newCount: number;
+  unchangedCount: number;
+  changedCount: number;
+  items: {
+    row: number;
+    waterLevelCondition: WaterLevelCondition | null;
+    status: "new" | "unchanged" | "changed";
+    changes: { field: string; previous: string | boolean | null; new: string | boolean | null }[];
+  }[];
+};
+
+const measurementBatchBody = (payloads: IngestWellMeasurementPayload[]) => JSON.stringify({
+  measurements: payloads.map((payload) => ({
+    wellId: payload.wellId,
+    ...toApiMeasurement(payload),
+  })),
+});
+
+/** Validate a manual batch and list which stored values it would change, without saving. */
+export const previewWellMeasurementsBatch = async (
+  idToken: string | null,
+  payloads: IngestWellMeasurementPayload[],
+): Promise<MeasurementBatchPreview> => {
+  const response = await requestWells("groundwater-measurements/batch/preview", idToken, {
+    body: measurementBatchBody(payloads),
+    headers: {
+      measurementSource: "manual",
+      sourceTimestamp: toSourceTimestamp(new Date()),
+    },
+    method: "POST",
+  });
+  return response.json() as Promise<MeasurementBatchPreview>;
+};
+
+/** Save a manual batch; changed values replace stored ones (a blank keeps them). */
 export const ingestWellMeasurementsBatch = async (
   idToken: string | null,
   payloads: IngestWellMeasurementPayload[],
-): Promise<{ insertedCount: number; skippedCount: number }> => {
-  const response = await requestWells("groundwater-measurements/batch", idToken, {
-    body: JSON.stringify({
-      measurements: payloads.map((payload) => ({
-        wellId: payload.wellId,
-        ...toApiMeasurement(payload),
-      })),
-    }),
+): Promise<{ insertedCount: number; skippedCount: number; updatedCount?: number }> => {
+  const response = await requestWells("groundwater-measurements/batch?overwrite=true", idToken, {
+    body: measurementBatchBody(payloads),
     headers: {
       measurementSource: "manual",
       sourceTimestamp: toSourceTimestamp(new Date()),
@@ -541,7 +572,7 @@ export const ingestWellMeasurementsBatch = async (
     method: "POST",
   });
   await invalidateWells(idToken);
-  return response.json() as Promise<{ insertedCount: number; skippedCount: number }>;
+  return response.json() as Promise<{ insertedCount: number; skippedCount: number; updatedCount?: number }>;
 };
 
 const invalidateWells = (idToken: string | null) =>

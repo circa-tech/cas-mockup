@@ -18,6 +18,7 @@ import type { RemoteLoadStatus } from "../../types/remote";
 
 
 import type { WellMeasurementFormState } from "./wellsView.types";
+import type { PendingMeasurementOverwrite } from "./measurementOverwrite";
 import { MeasurementRecorderPicker, useMeasurementRecorderDirectory } from "./MeasurementRecorderPicker";
 
 const suggestedWaterLevelCondition = (isOperating: string) => {
@@ -39,6 +40,8 @@ export function WellMeasurementIngestPanel({
   onExcelUpload,
   onValidationClear,
   validationReport,
+  overwrite,
+  onOverwriteConfirm,
   onSubmit,
 }: {
   authIdToken: string | null;
@@ -52,6 +55,8 @@ export function WellMeasurementIngestPanel({
   onChange: (next: Partial<WellMeasurementFormState>) => void;
   onValidationClear: () => void;
   validationReport: MeasurementValidationReport | null;
+  overwrite: PendingMeasurementOverwrite | null;
+  onOverwriteConfirm: () => Promise<boolean>;
   onExcelUpload: (file: File, uploadWellId: string) => Promise<boolean>;
   onSubmit: (event: FormEvent<HTMLFormElement>, userRut: string) => void;
 }) {
@@ -74,6 +79,7 @@ export function WellMeasurementIngestPanel({
     }
   }, [uploadWellId, selectedUploadWell, onValidationClear]);
   useEffect(() => { setValidationDownloadError(null); }, [validationReport]);
+  const activeOverwrite = overwrite?.wellId === selectedUploadWell?.id ? overwrite : null;
   const activeValidationReport = validationReport?.selectedWell.id === selectedUploadWell?.id ? validationReport : null;
 
   return (
@@ -360,6 +366,33 @@ export function WellMeasurementIngestPanel({
           </button>
           <small>Máximo 1.000 mediciones y 5 MiB. Se guardan todas juntas solo si no hay errores. También puedes cargar la planilla propia del pozo si su primera fila tiene los encabezados Año, Mes, Día y Rut de quien mide, más las mediciones (NE, ND, Q, Lectura Volumen, etc.).</small>
           {templateError && <p role="alert">{templateError}</p>}
+          {activeOverwrite && (
+            <section className="measurement-overwrite" aria-label="Cambios a datos guardados">
+              <strong>Esta planilla cambia {activeOverwrite.changedCount === 1 ? "1 medición ya guardada" : `${activeOverwrite.changedCount} mediciones ya guardadas`}.</strong>
+              <small>
+                {activeOverwrite.newCount} nuevas · {activeOverwrite.unchangedCount} sin cambios · {activeOverwrite.changedCount} con cambios.
+                Las celdas vacías conservan el valor guardado. CAS registra los valores reemplazados.
+              </small>
+              <ul>
+                {activeOverwrite.changes.slice(0, 50).map((change, index) => (
+                  <li key={`${change.row}-${change.level}-${change.field}-${index}`}>
+                    Fila {change.row}{change.level ? ` (${change.level})` : ""}, {change.field}: {change.previous} → {change.next}
+                  </li>
+                ))}
+              </ul>
+              {activeOverwrite.changes.length > 50 && <small>Y {activeOverwrite.changes.length - 50} cambios más.</small>}
+              <div className="measurement-overwrite-actions">
+                <button type="button" className="csv-upload-action" disabled={isMeasurementOperationLoading}
+                  onClick={async () => { if (await onOverwriteConfirm()) setSelectedExcelFile(null); }}>
+                  <Upload size={16} />
+                  {excelStatus === "loading" ? "Guardando..." : "Confirmar y guardar cambios"}
+                </button>
+                <button type="button" className="csv-template-action" disabled={isMeasurementOperationLoading} onClick={onValidationClear}>
+                  Cancelar
+                </button>
+              </div>
+            </section>
+          )}
           {activeValidationReport && excelStatus === "error" && (
             <>
               <button type="button" className="csv-template-action" disabled={downloadingValidation || isMeasurementOperationLoading}
