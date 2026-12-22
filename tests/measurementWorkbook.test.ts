@@ -357,9 +357,12 @@ test("a well's own workbook is found by its headers; month-only rows, merged yea
   assert.deepEqual([payloads[0].staticWaterTableDepth, payloads[0].dynamicWaterTableDepth], ["3.2", "3.97"]);
   assert.deepEqual([payloads[1].staticWaterTableDepth, payloads[1].dynamicWaterTableDepth], [null, "4.1"]);
   assert.equal(payloads[0].isOperating, true);
-  assert.equal(payloads[0].observations, null, "a sample taken on the visit day needs no note");
+  assert.equal(payloads[0].observations, null);
+  assert.equal(payloads[0].qualitySampledAt, "2025-09-15T14:55:00");
   assert.equal(payloads[1].conductivity, null);
-  assert.equal(payloads[1].observations, "Muestra de calidad de agua: 04-11-2025 09:00.");
+  assert.equal(payloads[1].qualitySampledAt, "2025-11-04T09:00:00");
+  assert.equal(payloads[1].observations, null, "the sample time is a field, not a note");
+  assert.equal(toApiMeasurement(payloads[1]).groundwaterMeasurement.qualitySampledAt, "2025-11-04T09:00:00");
   assert.equal(payloads[0].userRut, "11111111-1");
 });
 
@@ -422,6 +425,7 @@ test("overwrite review maps API rows to workbook rows with readable labels and v
         { field: "flowRate", previous: null, new: "99.9" },
         { field: "isOperating", previous: true, new: false },
         { field: "observations", previous: "v1.2", new: "Corregido." },
+        { field: "qualitySampledAt", previous: null, new: "2025-09-16T14:55" },
       ] },
     ],
   }, [5, 9]);
@@ -430,6 +434,7 @@ test("overwrite review maps API rows to workbook rows with readable labels and v
     "9 ND Caudal: vacío → 99,9",
     "9 ND En operación: Sí → No",
     "9 ND Observaciones: v1.2 → Corregido.",
+    "9 ND Fecha-Hora calidad de agua: vacío → 16-09-2025 14:55",
   ]);
   assert.equal(measurementUploadSummary("Pozo", { insertedCount: 2, skippedCount: 0 }), "Se cargaron 2 mediciones en el pozo Pozo.");
   assert.equal(measurementUploadSummary("Pozo", { insertedCount: 0, skippedCount: 3, updatedCount: 1 }),

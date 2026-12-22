@@ -218,6 +218,8 @@ export type IngestWellMeasurementPayload = {
   /** Static (NE) and dynamic (ND) levels of one visit; the API stores each as its own record. */
   staticWaterTableDepth?: string | null;
   dynamicWaterTableDepth?: string | null;
+  /** Chile wall-clock time of the pH/conductivity sample (yyyy-mm-ddThh:mm:ss). */
+  qualitySampledAt?: string | null;
   totalizer: string | null;
   userRut: string;
 };

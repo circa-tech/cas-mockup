@@ -16,11 +16,14 @@ export type PendingMeasurementOverwrite = {
 const fieldLabels: Record<string, string> = {
   userRut: "RUT de quien mide", flowRate: "Caudal", waterTableDepth: "Nivel", totalizer: "Lectura Volumen",
   pressure: "Presión", ph: "pH", conductivity: "Conductividad", isOperating: "En operación", observations: "Observaciones",
+  qualitySampledAt: "Fecha-Hora calidad de agua",
 };
 const levelLabels: Record<string, string> = { dynamic: "ND", static: "NE", unknown: "Nivel desconocido" };
 const display = (value: string | boolean | null) =>
   value === null ? "vacío" : typeof value === "boolean" ? (value ? "Sí" : "No")
-    : /^\d+\.\d+$/.test(value) ? value.replace(".", ",") : value;
+    : /^\d+\.\d+$/.test(value) ? value.replace(".", ",")
+    : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) ? `${value.slice(8, 10)}-${value.slice(5, 7)}-${value.slice(0, 4)} ${value.slice(11, 16)}`
+    : value;
 
 /** Map the API preview (1-based payload rows) onto workbook rows and readable labels. */
 export const summarizeMeasurementPreview = (preview: MeasurementBatchPreview, rowNumbers: number[]) => ({

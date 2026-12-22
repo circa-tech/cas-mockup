@@ -47,7 +47,7 @@ const columns: Column[] = [
   { id: "flowRate", title: "Q (l/s)", required: false, description: "Caudal extraído, en litros por segundo. 0 significa pozo detenido; vacío, que no se midió.", format: "Número mayor o igual a cero; coma o punto decimal.", example: 3.5, aliases: ["q", "caudal", "caudal (l/s)", "flowrate"], width: 9, numFmt: "0.###############", validation: between(0, null, "El caudal no puede ser negativo.") },
   { id: "totalizer", title: "Lectura Volumen (m3)", required: false, description: "Lectura acumulada del medidor (totalizador). Si no se leyó, déjala vacía: un 0 también se interpreta como «no se leyó».", format: "Número entero mayor que cero.", example: 1250, aliases: ["lectura volumen", "totalizador", "totalizer"], width: 14, numFmt: "0", validation: between(0, 999999999999999, "Escribe la lectura del medidor como número entero.", "whole") },
   { id: "userRut", title: "Rut de quien mide", required: true, description: "Identificación de la persona que midió.", format: "Con o sin puntos y guion.", example: "12.345.678-5", aliases: ["userrut"], width: 14 },
-  { id: "qualityDate", title: "Fecha-Hora calidad de agua", required: false, description: "Momento en que se tomó la muestra de pH y conductividad. Si es otro día que la visita, CAS lo anota en Observaciones.", format: "dd-mm-aaaa hh:mm", example: null, aliases: ["fecha hora calidad de agua", "fecha y hora calidad de agua"], width: 18, numFmt: "dd-mm-yyyy hh:mm" },
+  { id: "qualityDate", title: "Fecha-Hora calidad de agua", required: false, description: "Momento en que se tomó la muestra de pH y conductividad, si es distinto de la visita. CAS lo guarda junto a esos valores.", format: "dd-mm-aaaa hh:mm", example: null, aliases: ["fecha hora calidad de agua", "fecha y hora calidad de agua"], width: 18, numFmt: "dd-mm-yyyy hh:mm" },
   { id: "ph", title: "pH", required: false, description: "Acidez del agua.", format: "Número entre 0 y 14.", example: 7.2, width: 7, numFmt: "0.###############", validation: between(0, 14, "El pH debe estar entre 0 y 14.") },
   { id: "conductivity", title: "Conductividad (mS/cm)", required: false, description: "Conductividad eléctrica del agua, en mS/cm.", format: `Número entre 0 y ${MAX_CONDUCTIVITY_MS_CM}. Si tu equipo mide en µS/cm, divide por 1.000.`, example: 1.25, aliases: ["conductividad", "conductivity"], width: 13, numFmt: "0.###############", validation: between(0, MAX_CONDUCTIVITY_MS_CM, "La conductividad va en mS/cm. Si tu valor está en µS/cm, divídelo por 1.000.") },
   { id: "isOperating", title: "En operación", required: false, description: "Indica si el pozo estaba bombeando.", format: "Sí o No.", example: "Sí", aliases: ["isoperating"], width: 11, validation: { type: "list", allowBlank: true, formulae: ['"Sí,No"'], showErrorMessage: true, errorTitle: "Revisa el valor", error: "Elige Sí o No." } },
@@ -355,16 +355,13 @@ export const parseMeasurementWorkbook = (workbook: Workbook, wells: readonly Wel
     const operation = normalizeHeader(textValue(values.isOperating));
     const isOperating = ["si", "true"].includes(operation) ? true : ["no", "false"].includes(operation) ? false : null;
     if (operation && isOperating === null) issue("Operación", "isOperating", "Escribe Sí o No.");
-    let observations = textValue(values.observations) || null;
+    const observations = textValue(values.observations) || null;
+    let qualitySampledAt: string | null = null;
     if (textValue(values.qualityDate)) {
       const sample = parseMeasurementDate(typeof values.qualityDate === "number" && workbook.properties.date1904 ? values.qualityDate + 1462 : values.qualityDate);
       if (!sample) issue("Fechas", "qualityDate", `‘${preview(textValue(values.qualityDate))}’ no es una fecha válida. Usa dd-mm-aaaa hh:mm, en hora de Chile.`);
       else if (sample.instant > now.getTime()) issue("Fechas", "qualityDate", "La fecha es posterior a ahora. Revisa que sea correcta.");
-      else if (date && sample.date !== date.date) {
-        // The API has no sample date yet: keep it with the visit instead of dropping it.
-        const [y, m, d] = sample.date.split("-");
-        observations = [observations, `Muestra de calidad de agua: ${d}-${m}-${y} ${sample.time.slice(0, 5)}.`].filter(Boolean).join(" ");
-      }
+      else qualitySampledAt = `${sample.date}T${sample.time}`;
     }
     if (observations && observations.length > 1000) issue("Observaciones", "observations", "Acorta el texto a un máximo de 1.000 caracteres.");
     const payload: IngestWellMeasurementPayload = {
@@ -372,6 +369,7 @@ export const parseMeasurementWorkbook = (workbook: Workbook, wells: readonly Wel
       flowRate: numeric("flowRate", 1e8), totalizer: numeric("totalizer", 999999999999999, true, true),
       waterTableDepth, pressure: numeric("pressure", 1e8), ph: numeric("ph", 14, true), conductivity,
       waterLevelCondition: condition, isOperating, observations,
+      ...(qualitySampledAt ? { qualitySampledAt } : {}),
       ...(staticLevel !== null || dynamicLevel !== null ? { staticWaterTableDepth: staticLevel, dynamicWaterTableDepth: dynamicLevel } : {}),
     };
     if (date) {

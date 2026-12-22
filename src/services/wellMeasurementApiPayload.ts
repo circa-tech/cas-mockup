@@ -31,6 +31,7 @@ export const toApiMeasurement = (payload: IngestWellMeasurementPayload) => ({
         ? null
         : toDecimalString(payload.waterTableDepth),
     waterLevelCondition: payload.waterLevelCondition,
+    ...(payload.qualitySampledAt ? { qualitySampledAt: payload.qualitySampledAt } : {}),
     ...(payload.staticWaterTableDepth !== undefined || payload.dynamicWaterTableDepth !== undefined
       ? {
           staticWaterTableDepth: payload.staticWaterTableDepth ? toDecimalString(payload.staticWaterTableDepth) : null,
