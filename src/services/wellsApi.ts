@@ -329,12 +329,19 @@ export const createWellRegistryEntry = async (
   return created;
 };
 
+/** Raised by the API when the work code of a well with recent telemetry would change. */
+export type WorkCodeInUse = { code: "work_code_in_use"; workCode: string; lastTelemetry: string; message: string };
+export const workCodeInUse = (detail: unknown): WorkCodeInUse | null =>
+  detail && typeof detail === "object" && (detail as { code?: unknown }).code === "work_code_in_use" ? detail as WorkCodeInUse : null;
+
 export const updateWellRegistryEntry = async (
   idToken: string | null,
   wellId: string,
   payload: CreateWellRegistryEntryPayload,
+  { confirmWorkCodeChange = false }: { confirmWorkCodeChange?: boolean } = {},
 ): Promise<WellRegistryEntry> => {
-  const response = await requestWells(`registry/${wellId}`, idToken, {
+  const query = confirmWorkCodeChange ? "?confirmWorkCodeChange=true" : "";
+  const response = await requestWells(`registry/${wellId}${query}`, idToken, {
     body: JSON.stringify(payload),
     method: "PUT",
   });

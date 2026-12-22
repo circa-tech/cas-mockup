@@ -1401,6 +1401,45 @@ test("the well registry lists every well with search and paging", async ({ page,
   await expect(page.getByText("Ningún pozo coincide con la búsqueda.", { exact: true })).toBeVisible();
 });
 
+test("clearing the work code of a well with telemetry asks for confirmation", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  await context.route("**/api/v1/wells/admin/me", (route) => route.fulfill({ json: { canViewWells: true, canAddMeasurements: true, canCreateWells: true, canManageWells: true, canManageCas: false } }));
+  await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ json: { well_id: "well-1", resolution: "native", points: [] } }));
+  const registry = { id: "well-1", name: "Santa Rosa 2", codigoObra: "OB-9999-111", casId: "cas-1", casCode: "CAS", casName: "CAS", lat: -27.3, lng: -70.5, active: true, utmEasting: 350000, utmNorthing: 6970000,
+    waterRights: [{ holderName: "Titular derecho", holderRut: "12345678-5", authorizedFlowRate: 2, authorizedVolume: 100 }] };
+  await context.route("**/api/v1/wells/registry/mine", (route) => route.fulfill({ json: [registry] }));
+  await context.route("**/api/v1/wells/registry/writable", (route) => route.fulfill({ json: ["well-1"] }));
+  await context.route("**/api/v1/wells/cas/mine", (route) => route.fulfill({ json: [{ id: "cas-1", code: "CAS", name: "CAS", active: true }] }));
+  const puts: { url: string; body: Record<string, unknown> }[] = [];
+  const message = "El pozo recibe telemetría con el código de obra OB-9999-111 (último dato: 21-12-2026 06:00). Si lo vas a borrar, los envíos con ese código serán rechazados hasta que el proveedor use el nuevo.";
+  await context.route(/\/api\/v1\/wells\/registry\/well-1(\?.*)?$/, (route) => {
+    const body = route.request().postDataJSON();
+    puts.push({ url: route.request().url(), body });
+    if (!route.request().url().includes("confirmWorkCodeChange=true")) {
+      return route.fulfill({ status: 409, json: { detail: { code: "work_code_in_use", workCode: "OB-9999-111", lastTelemetry: "2026-12-21T06:00", message } } });
+    }
+    return route.fulfill({ json: { ...registry, ...body } });
+  });
+  await signIn(page, false);
+  await page.getByRole("button", { name: "Pozos", exact: true }).click();
+  await page.getByRole("tab", { name: "Administrar pozos", exact: true }).click();
+  await page.getByRole("button", { name: "Editar pozo Santa Rosa 2" }).click();
+  await page.getByLabel(/^Código de obra/).fill("");
+  await page.getByRole("button", { name: "Guardar cambios", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "¿Cambiar el código de obra de un pozo con telemetría?" });
+  await expect(dialog).toContainText(message);
+  await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(page.getByText("No se guardaron los cambios. El código de obra se mantiene.", { exact: true })).toBeVisible();
+  expect(puts).toHaveLength(1);
+
+  await page.getByRole("button", { name: "Guardar cambios", exact: true }).click();
+  await dialog.getByRole("button", { name: "Cambiar de todos modos", exact: true }).click();
+  await expect(page.getByText("Pozo Santa Rosa 2 actualizado.", { exact: true })).toBeVisible();
+  expect(puts).toHaveLength(3);
+  expect(puts[2].url).toContain("confirmWorkCodeChange=true");
+  expect(puts[2].body.codigoObra).toBeNull();
+});
+
 test("well creation shows distinct diagnostics for API responses and a missing response", async ({ page, context }) => {
   await mockServices(context, () => false);
   await context.route("**/api/v1/wells/cas/mine", (route) => route.fulfill({ json: [{ id: "cas-1", code: "CAS", name: "Comunidad de prueba", active: true }] }));

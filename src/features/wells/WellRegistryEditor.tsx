@@ -1,7 +1,7 @@
 import { useConfirmationDialog } from "../../components/useConfirmationDialog";
 import { MapPinned, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { FormEvent, ReactNode, lazy, useState } from "react";
-import type { CasOrganization, WellRegistryEntry } from "../../services/wellsApi";
+import type { CasOrganization, WellRegistryEntry, WorkCodeInUse } from "../../services/wellsApi";
 import type { RemoteLoadStatus } from "../../types/remote";
 import type { WellRegistryFormState } from "./wellsView.types";
 import { geographicToUtm, parseUtmZone, utmToGeographic } from "./coordinateConversion";
@@ -134,7 +134,7 @@ type RegistryEditorProps = {
   onChange: (next: Partial<WellRegistryFormState>) => void;
   onDeleteWell: (wellId: string) => Promise<void>;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onUpdateWell: (wellId: string, event: FormEvent<HTMLFormElement>) => Promise<void>;
+  onUpdateWell: (wellId: string, event: FormEvent<HTMLFormElement>, confirmWorkCodeChange: (warning: WorkCodeInUse) => Promise<boolean>) => Promise<void>;
   organizations: CasOrganization[];
   organizationsError: string | null;
   status: RemoteLoadStatus;
@@ -232,7 +232,12 @@ export function WellRegistryEditor({
         }}
         onSubmit={(event) => {
           if (editingWellId) {
-            void onUpdateWell(editingWellId, event);
+            void onUpdateWell(editingWellId, event, (warning) => confirm({
+              title: "¿Cambiar el código de obra de un pozo con telemetría?",
+              description: `${warning.message} Revisa con el proveedor de telemetría antes de continuar.`,
+              confirmLabel: "Cambiar de todos modos",
+              destructive: true,
+            }));
             return;
           }
           onSubmit(event);

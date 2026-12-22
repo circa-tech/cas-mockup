@@ -1,7 +1,7 @@
 import { type FormEvent, lazy, useEffect, useState } from "react";
 import type { PendingMeasurementOverwrite } from "./measurementOverwrite";
 import type { WellMapPoint } from "../../data/mockupData";
-import { fetchWritableWellIds, type WellRegistryEntry } from "../../services/wellsApi";
+import { fetchWritableWellIds, type WellRegistryEntry, type WorkCodeInUse } from "../../services/wellsApi";
 import { useQuery } from "@tanstack/react-query";
 import { queryKeys } from "../../lib/queryKeys";
 import type { RemoteLoadStatus } from "../../types/remote";
@@ -70,6 +70,7 @@ export function WellsView({
   onWellRegistryUpdate: (
     wellId: string,
     event: FormEvent<HTMLFormElement>,
+    confirmWorkCodeChange: (warning: WorkCodeInUse) => Promise<boolean>,
   ) => Promise<void>;
   onWellMeasurementChange: (next: Partial<WellMeasurementFormState>) => void;
   onWellMeasurementValidationClear: () => void;
