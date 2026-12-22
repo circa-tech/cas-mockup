@@ -848,7 +848,7 @@ test("Excel import validates every row before one atomic submission", async ({ p
   expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual(["Mediciones", "Instrucciones"]);
   const sheet = workbook.getWorksheet("Mediciones")!;
   expect(sheet.getCell("A1").value).toBe("Año *");
-  expect(sheet.getCell("H1").value).toBe("Lectura Volumen (m3) *");
+  expect(sheet.getCell("H1").value).toBe("Lectura Volumen (m3)");
   // Headers are tolerated when users change only capitalization/accents/asterisks.
   sheet.getCell("G1").value = "  q (L/S)  ";
   const time = (hours: number, minutes: number) => new Date(Date.UTC(1899, 11, 30, hours, minutes));
@@ -1435,8 +1435,8 @@ test("manual recorder directory shares entries and remembers each signed-in user
   await expect(recorder.locator("option:checked")).toHaveText("Ana Pérez · 12345678-5");
 
   await page.getByRole("combobox", { name: /^Pozo \*/ }).selectOption(entry.id);
-  await page.getByLabel("Caudal *", { exact: true }).fill("2.5");
-  await page.getByLabel("Totalizador *", { exact: true }).fill("100");
+  await page.getByLabel("Caudal", { exact: true }).fill("2.5");
+  await page.getByLabel("Totalizador", { exact: true }).fill("100");
   await saveMeasurement.click();
   await expect.poll(() => submittedRut).toBe("12345678-5");
 

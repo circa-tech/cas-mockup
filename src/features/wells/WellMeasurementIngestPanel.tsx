@@ -147,7 +147,7 @@ export function WellMeasurementIngestPanel({
 
           <div className="manual-two-col">
             <label>
-              <span>Caudal *</span>
+              <span>Caudal</span>
               <input
                 type="number"
                 min="0"
@@ -155,7 +155,6 @@ export function WellMeasurementIngestPanel({
                 value={form.flowRate}
                 placeholder="1.00"
                 onChange={(event) => onChange({ flowRate: event.target.value })}
-                required
               />
             </label>
             <label>
@@ -207,7 +206,7 @@ export function WellMeasurementIngestPanel({
               />
             </label>
             <label>
-              <span>Totalizador *</span>
+              <span>Totalizador</span>
               <input
                 type="number"
                 min="0"
@@ -215,7 +214,6 @@ export function WellMeasurementIngestPanel({
                 value={form.totalizer}
                 placeholder="1010"
                 onChange={(event) => onChange({ totalizer: event.target.value })}
-                required
               />
             </label>
           </div>
@@ -360,7 +358,7 @@ export function WellMeasurementIngestPanel({
             <Upload size={16} />
             {excelStatus === "loading" ? "Cargando..." : "Cargar mediciones"}
           </button>
-          <small>Máximo 1.000 mediciones y 5 MiB. Se guardan todas juntas solo si no hay errores. También puedes cargar la planilla propia del pozo si su primera fila tiene los encabezados Año, Mes, Día, NE, ND, Q, Lectura Volumen y Rut de quien mide.</small>
+          <small>Máximo 1.000 mediciones y 5 MiB. Se guardan todas juntas solo si no hay errores. También puedes cargar la planilla propia del pozo si su primera fila tiene los encabezados Año, Mes, Día y Rut de quien mide, más las mediciones (NE, ND, Q, Lectura Volumen, etc.).</small>
           {templateError && <p role="alert">{templateError}</p>}
           {activeValidationReport && excelStatus === "error" && (
             <>

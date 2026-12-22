@@ -206,7 +206,7 @@ export type WellWriter = {
 export type IngestWellMeasurementPayload = {
   wellId: string;
   conductivity: string | null;
-  flowRate: string;
+  flowRate: string | null;
   isOperating: boolean | null;
   measurementDate: string;
   measurementTime: string;
@@ -218,7 +218,7 @@ export type IngestWellMeasurementPayload = {
   /** Static (NE) and dynamic (ND) levels of one visit; the API stores each as its own record. */
   staticWaterTableDepth?: string | null;
   dynamicWaterTableDepth?: string | null;
-  totalizer: string;
+  totalizer: string | null;
   userRut: string;
 };
 
