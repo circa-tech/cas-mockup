@@ -440,3 +440,17 @@ test("overwrite review maps API rows to workbook rows with readable labels and v
   assert.equal(measurementUploadSummary("Pozo", { insertedCount: 0, skippedCount: 3, updatedCount: 1 }),
     "Se cargaron 0 mediciones en el pozo Pozo. Se actualizó 1 medición ya guardada. 3 ya estaban guardadas sin cambios y no se duplicaron.");
 });
+
+test("a water sample more than 60 days from its visit is a warning, not an error", async () => {
+  const { workbook } = await wellWorkbook([
+    visit({ 11: new Date("2024-09-16T14:55:00Z") }),
+    visit({ 2: 16, 11: new Date("2025-11-16T09:00:00Z") }),
+    visit({ 2: 17, 11: new Date("2025-11-15T09:00:00Z") }),
+  ]);
+  const { payloads, warnings } = parseMeasurementWorkbook(workbook, wells, "a", now);
+  assert.equal(payloads.length, 3, "every row is still uploaded");
+  assert.equal(payloads[0].qualitySampledAt, "2024-09-16T14:55:00");
+  assert.deepEqual(warnings.map((warning) => [warning.row, warning.column]), [[2, "Fecha-Hora calidad de agua"], [3, "Fecha-Hora calidad de agua"]]);
+  assert.match(warnings[0].message, /La muestra de calidad \(16-09-2024\) está a 364 días de la visita \(15-09-2025\)\. Revisa la fecha, especialmente el año\./);
+  assert.match(warnings[1].message, /a 61 días/);
+});

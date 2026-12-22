@@ -367,25 +367,35 @@ export function WellMeasurementIngestPanel({
           <small>Máximo 1.000 mediciones y 5 MiB. Se guardan todas juntas solo si no hay errores. También puedes cargar la planilla propia del pozo si su primera fila tiene los encabezados Año, Mes, Día y Rut de quien mide, más las mediciones (NE, ND, Q, Lectura Volumen, etc.).</small>
           {templateError && <p role="alert">{templateError}</p>}
           {activeOverwrite && (
-            <section className="measurement-overwrite" aria-label="Cambios a datos guardados">
-              <strong>Esta planilla cambia {activeOverwrite.changedCount === 1 ? "1 medición ya guardada" : `${activeOverwrite.changedCount} mediciones ya guardadas`}.</strong>
+            <section className="measurement-overwrite" aria-label="Revisión antes de guardar">
+              {activeOverwrite.warnings.length > 0 && (
+                <>
+                  <strong>Revisa {activeOverwrite.warnings.length === 1 ? "este dato" : `estos ${activeOverwrite.warnings.length} datos`} antes de guardar.</strong>
+                  <ul aria-label="Avisos">
+                    {activeOverwrite.warnings.slice(0, 50).map((warning, index) => (
+                      <li key={`${warning.row}-${index}`}>Fila {warning.row}{warning.column ? `, «${warning.column}»` : ""}: {warning.message}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {activeOverwrite.changedCount > 0 && <strong>Esta planilla cambia {activeOverwrite.changedCount === 1 ? "1 medición ya guardada" : `${activeOverwrite.changedCount} mediciones ya guardadas`}.</strong>}
               <small>
                 {activeOverwrite.newCount} nuevas · {activeOverwrite.unchangedCount} sin cambios · {activeOverwrite.changedCount} con cambios.
                 Las celdas vacías conservan el valor guardado. CAS registra los valores reemplazados.
               </small>
-              <ul>
+              {activeOverwrite.changes.length > 0 && <ul aria-label="Cambios">
                 {activeOverwrite.changes.slice(0, 50).map((change, index) => (
                   <li key={`${change.row}-${change.level}-${change.field}-${index}`}>
                     Fila {change.row}{change.level ? ` (${change.level})` : ""}, {change.field}: {change.previous} → {change.next}
                   </li>
                 ))}
-              </ul>
+              </ul>}
               {activeOverwrite.changes.length > 50 && <small>Y {activeOverwrite.changes.length - 50} cambios más.</small>}
               <div className="measurement-overwrite-actions">
                 <button type="button" className="csv-upload-action" disabled={isMeasurementOperationLoading}
                   onClick={async () => { if (await onOverwriteConfirm()) setSelectedExcelFile(null); }}>
                   <Upload size={16} />
-                  {excelStatus === "loading" ? "Guardando..." : "Confirmar y guardar cambios"}
+                  {excelStatus === "loading" ? "Guardando..." : activeOverwrite.changedCount > 0 ? "Confirmar y guardar cambios" : "Guardar de todos modos"}
                 </button>
                 <button type="button" className="csv-template-action" disabled={isMeasurementOperationLoading} onClick={onValidationClear}>
                   Cancelar

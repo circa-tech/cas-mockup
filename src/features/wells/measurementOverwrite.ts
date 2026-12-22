@@ -1,4 +1,5 @@
 import type { IngestWellMeasurementPayload, MeasurementBatchPreview } from "../../services/wellsApi";
+import type { WorkbookIssue } from "./measurementWorkbook";
 
 /** One stored value a re-upload would replace, located by its workbook row. */
 export type MeasurementOverwriteChange = { row: number; level: string; field: string; previous: string; next: string };
@@ -11,6 +12,8 @@ export type PendingMeasurementOverwrite = {
   unchangedCount: number;
   changedCount: number;
   changes: MeasurementOverwriteChange[];
+  /** Values that are valid but unusual; saving needs confirmation. */
+  warnings: WorkbookIssue[];
 };
 
 const fieldLabels: Record<string, string> = {

@@ -9,6 +9,8 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_EXPANDED_BYTES = 32 * 1024 * 1024;
 /** Conductivity is stored in mS/cm; groundwater above this is almost surely typed in µS/cm. */
 const MAX_CONDUCTIVITY_MS_CM = 100;
+/** A water sample this far from its visit is probably a typo (often the year): ask to confirm. */
+const MAX_SAMPLE_DISTANCE_DAYS = 60;
 type Well = Pick<WellRegistryEntry, "id" | "name" | "codigoObra">;
 type Field = "date" | "year" | "month" | "day" | "hour" | "staticLevel" | "dynamicLevel" | "flowRate" | "totalizer" | "userRut"
   | "qualityDate" | "ph" | "conductivity" | "isOperating" | "observations" | "pressure" | "waterTableDepth" | "waterLevelCondition";
@@ -227,6 +229,7 @@ export const parseMeasurementWorkbook = (workbook: Workbook, wells: readonly Wel
   const selectedWell = wells.find((well) => well.id === selectedWellId);
   if (!selectedWell) throw new MeasurementWorkbookError([{ category: "Pozo", message: "Selecciona un pozo para cargar las mediciones." }]);
   const issues: WorkbookIssue[] = [];
+  const warnings: WorkbookIssue[] = [];
   const sheet = findMeasurementSheet(workbook);
   if (!sheet) throw new MeasurementWorkbookError([{ category: "Planilla", message: "No encontramos la hoja de mediciones. Descarga la planilla de CAS o usa una hoja cuya primera fila tenga al menos los encabezados Año, Mes, Día y Rut de quien mide." }]);
   const { fields, titles, repeated, legacyWellColumns } = readHeaders(sheet);
@@ -361,7 +364,15 @@ export const parseMeasurementWorkbook = (workbook: Workbook, wells: readonly Wel
       const sample = parseMeasurementDate(typeof values.qualityDate === "number" && workbook.properties.date1904 ? values.qualityDate + 1462 : values.qualityDate);
       if (!sample) issue("Fechas", "qualityDate", `‘${preview(textValue(values.qualityDate))}’ no es una fecha válida. Usa dd-mm-aaaa hh:mm, en hora de Chile.`);
       else if (sample.instant > now.getTime()) issue("Fechas", "qualityDate", "La fecha es posterior a ahora. Revisa que sea correcta.");
-      else qualitySampledAt = `${sample.date}T${sample.time}`;
+      else {
+        qualitySampledAt = `${sample.date}T${sample.time}`;
+        const days = date ? Math.round(Math.abs(sample.instant - date.instant) / 86400000) : 0;
+        if (days > MAX_SAMPLE_DISTANCE_DAYS) {
+          const shown = (iso: string) => iso.split("-").reverse().join("-");
+          warnings.push({ category: "Fechas", row: rowNumber, column: title("qualityDate"),
+            message: `La muestra de calidad (${shown(sample.date)}) está a ${days} días de la visita (${shown(date!.date)}). Revisa la fecha, especialmente el año.` });
+        }
+      }
     }
     if (observations && observations.length > 1000) issue("Observaciones", "observations", "Acorta el texto a un máximo de 1.000 caracteres.");
     const payload: IngestWellMeasurementPayload = {
@@ -382,7 +393,7 @@ export const parseMeasurementWorkbook = (workbook: Workbook, wells: readonly Wel
   if (dataRows > MAX_ROWS) issues.push({ category: "Tamaño", message: `El archivo contiene ${dataRows} mediciones. El máximo es 1.000; divide los datos en varios archivos.` });
   if (!dataRows) issues.push({ category: "Planilla vacía", message: `No encontramos mediciones en el archivo. Ingresa tus datos en la hoja ‘${sheet.name}’, desde la segunda fila. El ejemplo sin modificar se ignora.` });
   if (issues.length) throw new MeasurementWorkbookError(issues);
-  return { payloads, rowNumbers };
+  return { payloads, rowNumbers, warnings };
 };
 
 export const readMeasurementFile = async (file: File) => {
