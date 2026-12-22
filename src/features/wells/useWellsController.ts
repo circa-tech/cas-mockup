@@ -16,6 +16,8 @@ import {
   ingestWellMeasurementsBatch,
   previewWellMeasurementsBatch,
   updateWellRegistryEntry,
+  workCodeInUse,
+  type WorkCodeInUse,
   type CatchmentStatus,
   type CreateWellRegistryEntryPayload,
   type WaterLevelCondition,
@@ -448,6 +450,7 @@ export function useWellsController({
   const handleWellRegistryUpdate = async (
     wellId: string,
     event: FormEvent<HTMLFormElement>,
+    confirmWorkCodeChange: (warning: WorkCodeInUse) => Promise<boolean> = async () => false,
   ) => {
     event.preventDefault();
     if (!authIdToken) return;
@@ -462,7 +465,20 @@ export function useWellsController({
     setWellRegistryStatus("loading");
     setWellRegistryMessage(null);
     try {
-      const updated = await updateWellRegistryEntry(authIdToken, wellId, result.payload);
+      let updated: Awaited<ReturnType<typeof updateWellRegistryEntry>>;
+      try {
+        updated = await updateWellRegistryEntry(authIdToken, wellId, result.payload);
+      } catch (error) {
+        // Telemetry is identified by the work code: changing it needs an explicit confirmation.
+        const warning = error instanceof ApiRequestError && error.status === 409 ? workCodeInUse(error.rawDetail) : null;
+        if (!warning) throw error;
+        if (!(await confirmWorkCodeChange(warning))) {
+          setWellRegistryStatus("ready");
+          setWellRegistryMessage("No se guardaron los cambios. El código de obra se mantiene.");
+          return;
+        }
+        updated = await updateWellRegistryEntry(authIdToken, wellId, result.payload, { confirmWorkCodeChange: true });
+      }
       await registryQuery.refetch();
       await refreshWells();
       setWellRegistryStatus("ready");

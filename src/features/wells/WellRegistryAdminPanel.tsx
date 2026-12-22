@@ -8,6 +8,7 @@ import {
   fetchMyCasOrganizations,
   type CasOrganization,
   type WellRegistryEntry,
+  type WorkCodeInUse,
 } from "../../services/wellsApi";
 import type { RemoteLoadStatus } from "../../types/remote";
 import { WellCasAdminPanel } from "./WellCasAdminPanel";
@@ -41,7 +42,7 @@ export function WellRegistryAdminPanel({
   onChange: (next: Partial<WellRegistryFormState>) => void;
   onDeleteWell: (wellId: string) => Promise<void>;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onUpdateWell: (wellId: string, event: FormEvent<HTMLFormElement>) => Promise<void>;
+  onUpdateWell: (wellId: string, event: FormEvent<HTMLFormElement>, confirmWorkCodeChange: (warning: WorkCodeInUse) => Promise<boolean>) => Promise<void>;
   status: RemoteLoadStatus;
 }) {
   const [activeAdminView, setActiveAdminView] =
