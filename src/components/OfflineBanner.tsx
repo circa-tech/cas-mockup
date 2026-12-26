@@ -1,4 +1,4 @@
-import { WifiOff } from "lucide-react";
+import { RefreshCw, WifiOff } from "lucide-react";
 import { deleteOfflineCopy, saveOfflineCopy } from "../offline/prepare";
 import { updateOfflineShell } from "../offline/serviceWorker";
 import { useOfflineState } from "../offline/state";
@@ -12,6 +12,22 @@ function CopyDetails() {
       {total > 0 && completed < total && <span>Copia parcial ({completed}/{total}). Falta guardar: {missingSections.join(", ")}.</span>}
       {forumTruncated && <span>Algunas páginas del foro requieren conexión.</span>}
     </>
+  );
+}
+
+/** Shown above every view while a new version waits, so users do not keep working on an old one. */
+export function UpdateBanner() {
+  const { online, shellUpdateAvailable } = useOfflineState();
+  if (!online || !shellUpdateAvailable) return null;
+  return (
+    <aside className="offline-banner is-update" aria-label="Actualización disponible">
+      <RefreshCw size={18} aria-hidden="true" />
+      <div role="status">
+        <strong>Hay una versión nueva de la plataforma.</strong>
+        <span>Termina o guarda lo que estás haciendo y actualiza para ver los últimos cambios.</span>
+      </div>
+      <button type="button" onClick={() => void updateOfflineShell()}>Actualizar ahora</button>
+    </aside>
   );
 }
 

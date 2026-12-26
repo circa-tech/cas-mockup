@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { RemoteDataState } from "./components/RemoteDataState";
 import { useAppController } from "./app/useAppController";
-import { OfflineBanner, OfflineCopyControls, OfflineCopyUnavailable } from "./components/OfflineBanner";
+import { OfflineBanner, OfflineCopyControls, OfflineCopyUnavailable, UpdateBanner } from "./components/OfflineBanner";
 
 const ForumView = lazy(() =>
   import("./features/forum/ForumView").then((module) => ({ default: module.ForumView })),
@@ -187,6 +187,7 @@ export default function App() {
       </header>
 
       <main className="content-shell">
+        <UpdateBanner />
         <OfflineBanner />
         <Suspense
           fallback={

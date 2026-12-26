@@ -1,3 +1,4 @@
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 const noCopy = "Sin conexión. Para usar la plataforma sin internet, guarda una copia antes de salir.";
@@ -1634,4 +1635,55 @@ test("manual recorder directory shares entries and remembers each signed-in user
   await page.reload();
   await openEntry();
   await expect(recorder).toHaveValue("recorder-1");
+});
+
+/** Changes the served service worker, as a new deployment would, and restores it afterwards. */
+async function withNewVersion(run: () => Promise<void>) {
+  const swPath = "dist/sw.js";
+  const original = readFileSync(swPath, "utf8");
+  appendFileSync(swPath, `\n// nueva versión ${Date.now()}`);
+  try {
+    await run();
+  } finally {
+    writeFileSync(swPath, original);
+  }
+}
+
+const updateBanner = "Hay una versión nueva de la plataforma.";
+const waitingWorker = (page: Page) => page.evaluate(() => navigator.serviceWorker.getRegistration().then((registration) => Boolean(registration?.waiting)));
+
+test("opening the app after a deployment loads the new version without asking", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  // Counts real document loads; in-app route changes do not.
+  await page.addInitScript(() => sessionStorage.setItem("loads", String(Number(sessionStorage.getItem("loads") ?? 0) + 1)));
+  const loads = () => page.evaluate(() => Number(sessionStorage.getItem("loads"))).catch(() => 0);
+  await page.goto("./");
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  expect(await loads()).toBe(1);
+  await withNewVersion(async () => {
+    await page.reload();
+    // The reload finds the new version; the app reloads itself onto it.
+    await expect.poll(loads, { timeout: 15_000 }).toBe(3);
+    await expect.poll(() => waitingWorker(page)).toBe(false);
+    await expect(page.getByText(updateBanner)).toHaveCount(0);
+  });
+});
+
+test("a deployment found while the user works is announced and applied only on request", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  await page.goto("./");
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  await page.mouse.click(5, 5);
+  await page.evaluate(() => { (window as Window & { workInProgress?: boolean }).workInProgress = true; });
+  await withNewVersion(async () => {
+    await page.evaluate(() => navigator.serviceWorker.getRegistration().then((registration) => registration?.update()));
+    await expect(page.getByText(updateBanner)).toBeVisible({ timeout: 15_000 });
+    // Nothing reloaded: the user's work is still on the page.
+    expect(await page.evaluate(() => (window as Window & { workInProgress?: boolean }).workInProgress)).toBe(true);
+    await page.getByRole("button", { name: "Actualizar ahora" }).click();
+    // While the page reloads, evaluate fails; keep waiting until the new page answers.
+    await expect.poll(() => page.evaluate(() => (window as Window & { workInProgress?: boolean }).workInProgress ?? false).catch(() => true), { timeout: 15_000 }).toBe(false);
+    await expect.poll(() => waitingWorker(page)).toBe(false);
+    await expect(page.getByText(updateBanner)).toHaveCount(0);
+  });
 });

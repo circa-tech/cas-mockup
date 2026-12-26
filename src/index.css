@@ -13,6 +13,7 @@
   font-size: 13px;
 }
 .offline-banner.is-offline { background: #fff6e5; border-color: #ebd4a2; color: #6d4e12; }
+.offline-banner.is-update { background: #eef4fb; border-color: #b9cfe8; color: #1f4870; }
 .offline-banner > svg { flex-shrink: 0; }
 .offline-banner > div { flex: 1; }
 .offline-banner strong, .offline-banner span { display: block; }
