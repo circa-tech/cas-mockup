@@ -1532,6 +1532,7 @@ test("well record shows photos one at a time and the information folder only whe
   let photos = [photo("p1", "Vista general.jpg"), photo("p2", "Caseta y tablero.jpg"), photo("p3", "Caudalímetro instalado.png")];
   const uploads: string[] = [];
   const deletes: string[] = [];
+  const renames: { id: string; title: string }[] = [];
   await context.route("**/api/v1/wells/registry/well-1/photos", async (route) => {
     if (route.request().method() === "POST") {
       const body = route.request().postDataBuffer()?.toString("latin1") ?? "";
@@ -1542,8 +1543,14 @@ test("well record shows photos one at a time and the information folder only whe
     return route.fulfill({ json: photos });
   });
   await context.route("**/api/v1/wells/registry/well-1/photos/*", (route) => {
-    expect(route.request().method()).toBe("DELETE");
     const id = new URL(route.request().url()).pathname.split("/").at(-1)!;
+    if (route.request().method() === "PATCH") {
+      const { title } = route.request().postDataJSON() as { title: string };
+      renames.push({ id, title });
+      photos = photos.map((item) => (item.id === id ? { ...item, title, originalFilename: `${title}.jpg` } : item));
+      return route.fulfill({ json: photos.find((item) => item.id === id) });
+    }
+    expect(route.request().method()).toBe("DELETE");
     deletes.push(id);
     photos = photos.filter((item) => item.id !== id);
     return route.fulfill({ status: 204 });
@@ -1565,6 +1572,23 @@ test("well record shows photos one at a time and the information folder only whe
   await carousel.getByRole("button", { name: "Foto siguiente" }).click();
   await carousel.getByRole("button", { name: "Foto siguiente" }).click();
   await expect(carousel.locator(".well-photo-caption strong")).toHaveText("Caseta y tablero");
+
+  // Changing the title keeps the photo and its position.
+  await carousel.getByRole("button", { name: "Cambiar título de la foto" }).click();
+  const titleInput = carousel.getByRole("textbox", { name: "Título de la foto" });
+  await expect(titleInput).toHaveValue("Caseta y tablero");
+  await titleInput.fill("Cambiado");
+  await titleInput.press("Escape");
+  await expect(carousel.locator(".well-photo-caption strong")).toHaveText("Caseta y tablero");
+  await carousel.getByRole("button", { name: "Cambiar título de la foto" }).click();
+  await titleInput.fill("   ");
+  await carousel.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(carousel.getByRole("alert")).toHaveText("Escribe un título para la foto.");
+  await titleInput.fill("  Caseta   norte ");
+  await titleInput.press("Enter");
+  await expect(carousel.locator(".well-photo-caption strong")).toHaveText("Caseta norte");
+  await expect(carousel.locator(".well-photo-counter")).toHaveText("2 / 3");
+  expect(renames).toEqual([{ id: "p2", title: "Caseta norte" }]);
 
   await carousel.getByRole("button", { name: "Eliminar esta foto" }).click();
   const dialog = page.getByRole("dialog", { name: "¿Eliminar esta foto?" });

@@ -1,13 +1,20 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, ImageOff, ImagePlus, Trash2 } from "lucide-react";
-import { type ChangeEvent, type KeyboardEvent, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, ImageOff, ImagePlus, Pencil, Trash2 } from "lucide-react";
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, useRef, useState } from "react";
 import { toRemoteErrorMessage } from "../../app/remoteError";
 import { useConfirmationDialog } from "../../components/useConfirmationDialog";
 import { queryKeys } from "../../lib/queryKeys";
 import { OfflineDataUnavailableError } from "../../offline/apiFetch";
 import { ApiRequestError } from "../../services/apiError";
-import { deleteWellPhoto, fetchWellPhotos, uploadWellPhoto } from "../../services/wellsApi";
-import { cyclePhotoIndex, wellPhotoAccept, wellPhotoUploadProblem } from "./wellPhotoUpload";
+import { deleteWellPhoto, fetchWellPhotos, renameWellPhoto, uploadWellPhoto } from "../../services/wellsApi";
+import {
+  cyclePhotoIndex,
+  normalizeWellPhotoTitle,
+  wellPhotoAccept,
+  wellPhotoTitleMaxLength,
+  wellPhotoTitleProblem,
+  wellPhotoUploadProblem,
+} from "./wellPhotoUpload";
 
 type Notice = { tone: "status" | "error"; text: string };
 
@@ -35,6 +42,8 @@ export function WellPhotos({
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  /** Title being edited for one photo; navigating away discards it. */
+  const [titleDraft, setTitleDraft] = useState<{ photoId: string; value: string; problem: string | null } | null>(null);
   const queryKey = queryKeys.wells.photos(authIdToken, wellId);
   const photosQuery = useQuery({
     queryKey,
@@ -49,7 +58,37 @@ export function WellPhotos({
   const current = photos.length ? photos[Math.min(index, photos.length - 1)] : undefined;
   const position = current ? photos.indexOf(current) : 0;
 
-  const move = (step: number) => setIndex(cyclePhotoIndex(position, step, photos.length));
+  const move = (step: number) => {
+    setTitleDraft(null);
+    setIndex(cyclePhotoIndex(position, step, photos.length));
+  };
+  const editing = current && titleDraft?.photoId === current.id ? titleDraft : null;
+
+  const saveTitle = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!current || !editing) return;
+    const problem = wellPhotoTitleProblem(editing.value);
+    if (problem) {
+      setTitleDraft({ ...editing, problem });
+      return;
+    }
+    const title = normalizeWellPhotoTitle(editing.value)!;
+    if (title === current.title) {
+      setTitleDraft(null);
+      return;
+    }
+    setBusy(true);
+    try {
+      const renamed = await renameWellPhoto(authIdToken, wellId, current.id, title);
+      queryClient.setQueryData(queryKey, photos.map((photo) => (photo.id === renamed.id ? renamed : photo)));
+      setTitleDraft(null);
+      setNotice({ tone: "status", text: `Título actualizado a «${renamed.title}».` });
+    } catch (error) {
+      setTitleDraft({ ...editing, problem: toRemoteErrorMessage(error, "No se pudo cambiar el título.") });
+    } finally {
+      setBusy(false);
+    }
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "ArrowLeft") move(-1);
     else if (event.key === "ArrowRight") move(1);
@@ -170,24 +209,55 @@ export function WellPhotos({
             </>
           )}
         </div>
-        <div className="well-photo-caption">
-          <strong title={current.title}>{current.title}</strong>
-          {canManage && (
-            <div className="well-photo-actions">
-              {uploadButton}
-              <button
-                type="button"
-                className="well-action is-compact is-danger"
-                aria-label="Eliminar esta foto"
-                title="Eliminar esta foto"
-                disabled={busy}
-                onClick={() => void remove()}
-              >
-                <Trash2 size={16} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-        </div>
+        {editing ? (
+          <form className="well-photo-title-form" onSubmit={(event) => void saveTitle(event)} noValidate>
+            <input
+              aria-label="Título de la foto"
+              aria-invalid={editing.problem ? true : undefined}
+              aria-describedby={editing.problem ? "well-photo-title-problem" : undefined}
+              autoFocus
+              maxLength={wellPhotoTitleMaxLength}
+              value={editing.value}
+              disabled={busy}
+              onChange={(event) => setTitleDraft({ ...editing, value: event.target.value, problem: null })}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setTitleDraft(null);
+              }}
+            />
+            <button type="submit" className="well-action is-compact is-primary" disabled={busy}>Guardar</button>
+            <button type="button" className="well-action is-compact" disabled={busy} onClick={() => setTitleDraft(null)}>Cancelar</button>
+            {editing.problem && <p id="well-photo-title-problem" className="well-photo-notice is-error" role="alert">{editing.problem}</p>}
+          </form>
+        ) : (
+          <div className="well-photo-caption">
+            <strong title={current.title}>{current.title}</strong>
+            {canManage && (
+              <div className="well-photo-actions">
+                <button
+                  type="button"
+                  className="well-action is-compact"
+                  aria-label="Cambiar título de la foto"
+                  title="Cambiar título"
+                  disabled={busy}
+                  onClick={() => setTitleDraft({ photoId: current.id, value: current.title, problem: null })}
+                >
+                  <Pencil size={16} aria-hidden="true" />
+                </button>
+                {uploadButton}
+                <button
+                  type="button"
+                  className="well-action is-compact is-danger"
+                  aria-label="Eliminar esta foto"
+                  title="Eliminar esta foto"
+                  disabled={busy}
+                  onClick={() => void remove()}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </>
     );
   }

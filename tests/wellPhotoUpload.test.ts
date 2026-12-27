@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cyclePhotoIndex, wellPhotoAccept, wellPhotoMaxBytes, wellPhotoUploadProblem } from "../src/features/wells/wellPhotoUpload.ts";
+import { cyclePhotoIndex, normalizeWellPhotoTitle, wellPhotoAccept, wellPhotoMaxBytes, wellPhotoTitleProblem, wellPhotoUploadProblem } from "../src/features/wells/wellPhotoUpload.ts";
 
 const file = (name: string, type: string, size = 1024) => ({ name, type, size });
 
@@ -30,4 +30,14 @@ test("arrows wrap around the photos", () => {
   assert.equal(cyclePhotoIndex(2, 1, 3), 0);
   assert.equal(cyclePhotoIndex(1, 1, 3), 2);
   assert.equal(cyclePhotoIndex(0, 1, 0), 0);
+});
+
+test("photo titles are trimmed and checked like the API", () => {
+  assert.equal(normalizeWellPhotoTitle("  Vista   norte v1.2 "), "Vista norte v1.2");
+  assert.equal(normalizeWellPhotoTitle("   "), null);
+  assert.equal(wellPhotoTitleProblem("Vista norte"), null);
+  assert.match(wellPhotoTitleProblem("  ") ?? "", /Escribe un título/);
+  assert.match(wellPhotoTitleProblem("a/b") ?? "", /no puede tener/);
+  assert.match(wellPhotoTitleProblem("a\\b") ?? "", /no puede tener/);
+  assert.match(wellPhotoTitleProblem("x".repeat(201)) ?? "", /hasta 200/);
 });

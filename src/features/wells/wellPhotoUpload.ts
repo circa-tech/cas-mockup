@@ -23,6 +23,21 @@ export function wellPhotoUploadProblem(file: Pick<File, "name" | "size" | "type"
   return null;
 }
 
+/** Same limit as the API. */
+export const wellPhotoTitleMaxLength = 200;
+
+/** The title as the API will store it (spaces collapsed), or null when empty. */
+export const normalizeWellPhotoTitle = (title: string) => title.split(/\s+/).filter(Boolean).join(" ") || null;
+
+/** Why a title cannot be saved, or null. */
+export function wellPhotoTitleProblem(title: string): string | null {
+  const normalized = normalizeWellPhotoTitle(title);
+  if (!normalized) return "Escribe un título para la foto.";
+  if (normalized.length > wellPhotoTitleMaxLength) return `El título puede tener hasta ${wellPhotoTitleMaxLength} caracteres.`;
+  if (/[\\/]/.test(normalized)) return "El título no puede tener / ni \\.";
+  return null;
+}
+
 /** Index after moving by step, wrapping around at both ends. */
 export function cyclePhotoIndex(index: number, step: number, count: number): number {
   if (count <= 0) return 0;

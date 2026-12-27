@@ -5396,6 +5396,10 @@ body {
 .well-action.is-danger { color: #a3283f; }
 .well-action:disabled { opacity: 0.6; cursor: progress; }
 .well-photo-notice { margin: 0; color: var(--muted); font-size: 13px; }
+.well-photo-title-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.well-photo-title-form input { flex: 1 1 160px; min-width: 0; min-height: 36px; padding: 0 10px; border: 1px solid #c9d3de; border-radius: 8px; font: inherit; font-size: 14px; }
+.well-photo-title-form input[aria-invalid] { border-color: #a3283f; }
+.well-photo-title-form .well-photo-notice { flex-basis: 100%; }
 .well-photo-notice.is-error { color: #a3283f; }
 
 .well-data-dialog { width: min(920px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); margin: auto; padding: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: 0 24px 80px rgba(15, 35, 65, .24); }

@@ -389,6 +389,21 @@ export const uploadWellPhoto = async (
   return response.json() as Promise<WellPhoto>;
 };
 
+/** Changes only the title shown; the image and the photo order stay the same. */
+export const renameWellPhoto = async (
+  idToken: string | null,
+  wellId: string,
+  photoId: string,
+  title: string,
+): Promise<WellPhoto> => {
+  const response = await requestWells(
+    `registry/${encodeURIComponent(wellId)}/photos/${encodeURIComponent(photoId)}`,
+    idToken,
+    { body: JSON.stringify({ title }), method: "PATCH" },
+  );
+  return response.json() as Promise<WellPhoto>;
+};
+
 export const deleteWellPhoto = async (
   idToken: string | null,
   wellId: string,
