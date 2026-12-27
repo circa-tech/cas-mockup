@@ -105,6 +105,9 @@ export const createResetLink = (idToken: string | null, uid: string) =>
     method: "POST",
   });
 
+export const deleteAdminUser = (idToken: string | null, uid: string) =>
+  requestAdmin<void>(`users/${encodeURIComponent(uid)}`, idToken, { method: "DELETE" });
+
 export const fetchDailyActiveUsers = (idToken: string | null) =>
   requestAdmin<DailyActiveUsersResponse>("activity/daily", idToken);
 
