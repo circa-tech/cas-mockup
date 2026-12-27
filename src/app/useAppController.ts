@@ -6,9 +6,11 @@ import { useDashboardData } from "./useDashboardData";
 import { useOfflineState } from "../offline/state";
 import { useOfflineCopy } from "../offline/prepare";
 import { isFirebaseConfigured } from "../services/firebaseAuth";
+import { readWellsRoute } from "../features/wells/wellsNavigation";
 
 export function useAppController() {
   const [activeView, setActiveView] = useState<ViewId>(() => {
+    if (readWellsRoute(window.location.hash)) return "wells";
     const view = new URLSearchParams(window.location.search).get("view");
     return view === "forum" || view === "snow" ? view : "overview";
   });
@@ -17,8 +19,22 @@ export function useAppController() {
     if (activeView === "forum" || activeView === "snow") url.searchParams.set("view", activeView);
     else url.searchParams.delete("view");
     if (activeView === "snow") url.searchParams.delete("tab");
+    // Well screens live in the hash (#pozo=ID); other views drop it.
+    if (activeView !== "wells" && readWellsRoute(url.hash)) url.hash = "";
     window.history.replaceState(window.history.state, "", url);
   }, [activeView]);
+  useEffect(() => {
+    // Back/forward or a pasted #pozo=ID link returns to the wells view.
+    const openWellsFromUrl = () => {
+      if (readWellsRoute(window.location.hash)) setActiveView("wells");
+    };
+    window.addEventListener("popstate", openWellsFromUrl);
+    window.addEventListener("hashchange", openWellsFromUrl);
+    return () => {
+      window.removeEventListener("popstate", openWellsFromUrl);
+      window.removeEventListener("hashchange", openWellsFromUrl);
+    };
+  }, []);
   const [appScreen, setAppScreen] = useState<"dashboard" | "login">("dashboard");
   const auth = useAuthSession();
   const offline = useOfflineState();
@@ -94,7 +110,8 @@ export function useAppController() {
   ]);
 
   const finishLogin = () => {
-    setActiveView("overview");
+    // Keep a shared well link (#pozo=ID) across the sign-in.
+    setActiveView(readWellsRoute(window.location.hash) ? "wells" : "overview");
     setAppScreen("dashboard");
   };
   const handleGoogleLogin = async () => {
@@ -108,7 +125,8 @@ export function useAppController() {
   const handleLogout = async () => {
     await auth.logout();
     setOfflineMenuOpen(false);
-    finishLogin();
+    setActiveView("overview");
+    setAppScreen("dashboard");
   };
 
   return {
@@ -133,7 +151,17 @@ export function useAppController() {
     handleGoogleLogin,
     handleLogout,
     handleOpenLogin: () => setAppScreen("login"),
-    handleOpenView: setActiveView,
+    handleOpenView: (view: ViewId) => {
+      // "Pozos" in the menu always leads back to the well selection.
+      if (view === "wells" && activeView === "wells" && window.location.hash !== "#pozos") {
+        const url = new URL(window.location.href);
+        url.hash = "#pozos";
+        const depth = Number(window.history.state?.wellsDepth ?? 0);
+        window.history.pushState({ ...window.history.state, wellsDepth: depth + 1 }, "", url);
+        window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
+      }
+      setActiveView(view);
+    },
     hasAuthenticatedApiSession,
     isLoggedIn: auth.isLoggedIn,
     setAppScreen,

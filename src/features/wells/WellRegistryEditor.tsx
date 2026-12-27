@@ -1,6 +1,6 @@
 import { useConfirmationDialog } from "../../components/useConfirmationDialog";
 import { MapPinned, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { FormEvent, ReactNode, lazy, useState } from "react";
+import { FormEvent, ReactNode, lazy, useEffect, useRef, useState } from "react";
 import type { CasOrganization, WellRegistryEntry, WorkCodeInUse } from "../../services/wellsApi";
 import type { RemoteLoadStatus } from "../../types/remote";
 import type { WellRegistryFormState } from "./wellsView.types";
@@ -130,6 +130,8 @@ type RegistryEditorProps = {
   canManageWells: boolean;
   entries: WellRegistryEntry[];
   form: WellRegistryFormState;
+  /** Opens the editor already loaded with this well. */
+  initialEditingWellId?: string | null;
   message: string | null;
   onChange: (next: Partial<WellRegistryFormState>) => void;
   onDeleteWell: (wellId: string) => Promise<void>;
@@ -145,6 +147,7 @@ export function WellRegistryEditor({
   canManageWells,
   entries,
   form,
+  initialEditingWellId = null,
   message,
   onChange,
   onDeleteWell,
@@ -156,6 +159,17 @@ export function WellRegistryEditor({
 }: RegistryEditorProps) {
   const { confirm, confirmationDialog } = useConfirmationDialog();
   const [editingWellId, setEditingWellId] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const openedInitialWell = useRef<string | null>(null);
+  useEffect(() => {
+    if (!canManageWells || !initialEditingWellId || openedInitialWell.current === initialEditingWellId) return;
+    const entry = entries.find((item) => item.id === initialEditingWellId);
+    if (!entry) return;
+    openedInitialWell.current = initialEditingWellId;
+    setEditingWellId(entry.id);
+    onChange(entryToForm(entry));
+    formRef.current?.scrollIntoView({ block: "start" });
+  }, [canManageWells, entries, initialEditingWellId, onChange]);
   const [registryQuery, setRegistryQuery] = useState("");
   const [registryLimit, setRegistryLimit] = useState(REGISTRY_PAGE_SIZE);
   const matchingEntries = filterRegistryEntries(entries, registryQuery);
@@ -222,6 +236,7 @@ export function WellRegistryEditor({
     <>
       {confirmationDialog}
       <form
+        ref={formRef}
         className="manual-entry-form registry-editor-form"
         onInvalid={(event) => {
           let details = (event.target as HTMLElement).closest("details");

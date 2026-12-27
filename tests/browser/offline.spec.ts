@@ -118,6 +118,110 @@ async function signIn(page: Page, prepareCopy = true, account = alice) {
   if (prepareCopy) await saveCopy(page);
 }
 
+/** Returns to the well selection, if needed, and opens a well's record. */
+async function openWell(page: Page, name: string) {
+  const toRecord = page.getByRole("link", { name: "Volver a la ficha", exact: true });
+  if (await toRecord.count()) {
+    await toRecord.click();
+    await expect(toRecord).toHaveCount(0);
+  }
+  const toSelection = page.getByRole("link", { name: "Todos los pozos", exact: true });
+  if (await toSelection.count()) await toSelection.click();
+  await page.locator("button.well-list-row")
+    .filter({ has: page.locator("strong", { hasText: new RegExp(`^${name}$`) }) })
+    .click();
+  await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
+}
+
+test("well selection searches, filters, and links each record by URL", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  await context.route("**/api/v1/wells/admin/me", (route) => route.fulfill({ json: { canViewWells: true, canAddMeasurements: true, canCreateWells: true, canManageWells: true, canManageCas: false } }));
+  const names = ["Los Loros", "Toledo", "El Bodegón"];
+  await context.route("**/api/v1/wells/groundwater-measurements", (route) => route.fulfill({ json:
+    names.map((name, index) => ({ wellId: `well-${index + 1}`, name, lat: -27.3 - index / 10, lng: -70.5,
+      groundwaterMeasurement: { measurementDate: "2026-10-09", measurementTime: "12:00:00", waterTableDepth: 22, source: "manual" } })),
+  }));
+  const registry = names.map((name, index) => ({ id: `well-${index + 1}`, name, codigoObra: `OB-${index + 1}`, casId: "cas-1", casCode: "CAS", casName: "CAS",
+    lat: -27.3 - index / 10, lng: -70.5, active: true, titularName: index === 0 ? "Agrícola Ejemplo" : null, shacSubsector: index === 2 ? null : `Subsector ${index + 3}`, pumpDepth: index === 0 ? 68 : null }));
+  await context.route("**/api/v1/wells/registry/mine", (route) => route.fulfill({ json: registry }));
+  await context.route("**/api/v1/wells/registry/writable", (route) => route.fulfill({ json: ["well-1"] }));
+  await context.route("**/api/v1/wells/cas/mine", (route) => route.fulfill({ json: [{ id: "cas-1", code: "CAS", name: "CAS", active: true }] }));
+  await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ json: { well_id: "well-1", resolution: "native", points: [
+    { measurement_id: "t", measurement_date: "2026-10-09", measured_at: "2026-10-09T12:00:00-03:00", source: "manual", values: { totalizer: 1284560 } },
+  ] } }));
+  await signIn(page, false);
+  await page.getByRole("button", { name: "Pozos", exact: true }).click();
+
+  const rows = page.locator("button.well-list-row");
+  const count = page.locator(".well-result-count");
+  const markers = page.locator(".well-selection-map .leaflet-marker-icon");
+  await expect(rows).toHaveCount(3);
+  await expect(count).toHaveText("3 de 3 pozos");
+  await expect(markers).toHaveCount(3);
+  await expect(page.locator(".well-list-group h4")).toHaveText(["Subsector 3 · 1 pozo", "Subsector 4 · 1 pozo", "Sin subsector · 1 pozo"]);
+  await expect(page.locator(".stat-grid")).toHaveCount(0);
+  await page.screenshot({ path: "test-results/well-selection.png", fullPage: true, animations: "disabled" });
+  await page.getByPlaceholder("Buscar por nombre, titular o código de obra").fill("agricola");
+  await expect(rows).toHaveCount(1);
+  await expect(markers).toHaveCount(1);
+  await page.getByPlaceholder("Buscar por nombre, titular o código de obra").fill("");
+  await page.getByRole("button", { name: "Subsector 4", exact: true }).click();
+  await page.getByRole("button", { name: "Sin subsector", exact: true }).click();
+  await expect(count).toHaveText("2 de 3 pozos");
+  await expect(markers).toHaveCount(2);
+  await page.getByRole("button", { name: "Limpiar", exact: true }).click();
+  await expect(count).toHaveText("3 de 3 pozos");
+
+  await openWell(page, "Los Loros");
+  expect(new URL(page.url()).hash).toBe("#pozo=well-1");
+  await expect(page.getByText("Agrícola Ejemplo · Subsector 3 · último dato", { exact: false })).toBeVisible();
+  await expect(page.getByLabel("Pozo seleccionado")).toHaveCount(0);
+  await expect(page.getByText("Calidad de agua")).toHaveCount(0);
+  await expect(page.locator(".detail-kpi").nth(3)).toContainText("1.284.560 m³");
+  await page.screenshot({ path: "test-results/well-record.png", fullPage: true, animations: "disabled" });
+  await page.getByRole("button", { name: "Ver todos los datos del pozo", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Datos del pozo · Los Loros" });
+  await expect(dialog).toContainText(/\d+ datos sin completar/);
+  await expect(dialog.locator("dd.is-missing").first()).toHaveText("Sin dato");
+  await expect(dialog.locator("h3")).toHaveText(["Identificación", "Construcción", "Ubicación", "Derechos de agua", "Instrumentos", "Contacto", "Observaciones"]);
+  await page.screenshot({ path: "test-results/well-data-dialog.png" });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Agregar medición", exact: true }).click();
+  expect(new URL(page.url()).hash).toBe("#pozos=medicion&pozo=well-1");
+  await expect(page.getByLabel("Pozo *")).toHaveValue("well-1");
+  await expect(page.getByLabel("Pozo para la carga", { exact: true })).toHaveValue("well-1");
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 2, name: "Los Loros" })).toBeVisible();
+  await page.getByRole("button", { name: "Editar pozo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Guardar cambios", exact: true })).toBeVisible();
+  await expect(page.getByLabel(/^Nombre \*/)).toHaveValue("Los Loros");
+  await page.getByRole("link", { name: "Volver a la ficha", exact: true }).click();
+  await page.goBack();
+  await expect(rows).toHaveCount(3);
+
+  await openWell(page, "Toledo");
+  await expect(page.getByRole("button", { name: "Agregar medición", exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 2, name: "Toledo" })).toBeVisible();
+  await page.goto("./#pozo=no-existe");
+  await expect(rows).toHaveCount(3);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: "test-results/well-selection-mobile.png", fullPage: true, animations: "disabled" });
+});
+
+test("a user with a single well enters its record directly", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ json: { well_id: "well-1", resolution: "native", points: [] } }));
+  await signIn(page, false);
+  await page.getByRole("button", { name: "Pozos", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Pozo guardado" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Todos los pozos" })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: "test-results/well-record-mobile.png", fullPage: true });
+});
+
 test("well chart keeps its secondary selection and labels both axes", async ({ page, context }) => {
   await mockServices(context, () => false);
   await context.route("**/api/v1/wells/groundwater-measurements", (route) => route.fulfill({ json:
@@ -135,13 +239,14 @@ test("well chart keeps its secondary selection and labels both axes", async ({ p
   });
   await signIn(page, false);
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
+  await openWell(page, "Pozo 1");
   const secondary = page.locator("fieldset").filter({ has: page.locator("legend", { hasText: "Variable del eje secundario" }) }).locator("select");
   await expect(secondary).toHaveValue("flowRate");
   await page.locator("select").filter({ has: page.locator('option[value="all"]') }).selectOption("all");
   await expect(page.locator(".recharts-wrapper").getByText("Caudal (L/s)")).toBeVisible();
   await expect(page.locator(".recharts-wrapper").getByText("Nivel freático (m)")).toBeVisible();
   await secondary.selectOption("ph");
-  await page.getByLabel("Pozo seleccionado", { exact: true }).selectOption("well-2");
+  await openWell(page, "Pozo 2");
   await expect(secondary).toHaveValue("ph");
   await expect(page.locator(".recharts-wrapper").getByText("pH", { exact: true })).toBeVisible();
   await secondary.selectOption("flowRate");
@@ -149,7 +254,7 @@ test("well chart keeps its secondary selection and labels both axes", async ({ p
   await secondary.selectOption("");
   await expect(page.locator(".recharts-wrapper").getByText("Caudal (L/s)")).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByLabel("Pozo seleccionado", { exact: true }).selectOption("well-1");
+  await openWell(page, "Pozo 1");
   await secondary.selectOption("flowRate");
   await expect(page.locator(".recharts-wrapper").getByText("Caudal (L/s)")).toBeVisible();
   await page.screenshot({ path: "test-results/well-chart-mobile.png", fullPage: true });
@@ -207,7 +312,7 @@ test("prepared data and lazy tab assets survive an offline reload with an expire
   })).toBeGreaterThan(1000);
   await expect(page.getByText("Copiapó", { exact: true }).first()).toBeVisible();
   await page.screenshot({ path: "test-results/offline-wells.png", fullPage: true, animations: "disabled" });
-  await expect(page.getByRole("tab", { name: "Agregar medición" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Agregar medición" })).toHaveCount(0);
   await page.getByRole("button", { name: "Evapotranspiración", exact: true }).click();
   await expect(page.getByText("1,4 mm/día", { exact: true })).toBeVisible();
   await expect(page.getByText("Mapa regional · Calles, ríos y localidades · Satélite requiere internet")).toBeVisible();
@@ -715,20 +820,23 @@ test("well summary cards use complete history independently from chart filters",
   await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ json: { well_id: "well-1", resolution: "native", points: [] } }));
   await signIn(page, false);
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
+  const flowCells = page.locator('button.well-list-row [data-label="Caudal"]');
+  await expect(flowCells.nth(0)).toHaveText("0,00 L/s");
+  await expect(flowCells.nth(1)).toHaveText("Sin dato");
+  await expect(page.locator(".well-list")).not.toContainText("Variación");
+  await openWell(page, "Pozo 1");
   const cards = page.locator(".detail-kpi-grid");
   await expect(cards.locator("article")).toHaveCount(4);
   await expect(cards.locator("article").nth(0)).toContainText("Nivel dinámico31,00 m");
   await expect(cards.locator("article").nth(1)).toContainText("Nivel estático0,00 m");
   await expect(cards.locator("article").nth(1).locator("time")).toHaveAttribute("datetime", "2025-01-01T12:00:00Z");
+  await expect(cards.locator("article").nth(2)).toContainText("Caudal0,00 L/s");
+  await expect(cards.locator("article").nth(3)).toContainText("TotalizadorSin registros");
   await expect(cards).not.toContainText("Profundidad del agua");
   await page.locator("select").filter({ has: page.locator('option[value="all"]') }).selectOption("all");
   await expect(cards.locator("article").nth(1)).toContainText("0,00 m");
-  await page.getByText("Todos los pozos", { exact: true }).click();
-  await expect(page.locator(".comparison-row").nth(0)).toContainText("Caudal0,00 L/s");
-  await expect(page.locator(".comparison-row").nth(1)).toContainText("CaudalSin dato");
-  await expect(page.locator(".comparison-list")).not.toContainText("Variación");
-  await page.getByLabel("Pozo seleccionado", { exact: true }).selectOption("well-2");
-  await expect(cards.getByText("Sin registros", { exact: true })).toHaveCount(2);
+  await openWell(page, "Pozo 2");
+  await expect(cards.getByText("Sin registros", { exact: true })).toHaveCount(4);
 });
 
 
@@ -783,10 +891,11 @@ test("titular is optional at the well and absent from measurements", async ({ pa
   });
   await signIn(page, false);
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
-  await page.getByRole("tab", { name: "Agregar medición", exact: true }).click();
+  await page.getByRole("button", { name: "Agregar medición", exact: true }).click();
   await expect(page.getByLabel("Registrado por *")).toBeVisible();
   await expect(page.getByText("RUT del titular *", { exact: true })).toHaveCount(0);
-  await page.getByRole("tab", { name: "Administrar pozos", exact: true }).click();
+  await page.getByRole("link", { name: "Volver a la ficha", exact: true }).click();
+  await page.getByRole("button", { name: "Administrar pozos", exact: true }).click();
   await page.getByRole("button", { name: "Editar pozo Pozo guardado" }).click();
   await page.getByText("Datos opcionales", { exact: true }).click();
   await page.locator("summary").filter({ hasText: /^Titular$/ }).click();
@@ -825,7 +934,7 @@ test("Excel import validates every row before one atomic submission", async ({ p
   });
   await signIn(page, false);
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
-  await page.getByRole("tab", { name: "Agregar medición", exact: true }).click();
+  await page.getByRole("button", { name: "Agregar medición", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Carga CSV", exact: true })).toHaveCount(0);
   const wellSelect = page.getByLabel("Pozo para la carga", { exact: true });
   const upload = page.getByLabel("Planilla Excel de mediciones", { exact: true });
@@ -833,7 +942,9 @@ test("Excel import validates every row before one atomic submission", async ({ p
   const submit = page.getByRole("button", { name: "Cargar mediciones", exact: true });
   await expect(wellSelect.locator("option")).toHaveCount(3);
   await expect(wellSelect.getByRole("option", { name: /varios pozos/i })).toHaveCount(0);
-  await expect(wellSelect).toHaveValue("");
+  // Opened from the record, the form starts on that well.
+  await expect(wellSelect).toHaveValue("well-1");
+  await wellSelect.selectOption("");
   await expect(downloadButton).toBeDisabled();
   await expect(upload).toBeDisabled();
   await expect(submit).toBeDisabled();
@@ -1112,6 +1223,7 @@ test("chart export follows the brush and includes secondary-only readings", asyn
   });
   await signIn(page, false);
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
+  await openWell(page, "Pozo 1");
   await page.locator("select").filter({ has: page.locator('option[value="all"]') }).selectOption("all");
   const ExcelJS = (await import("exceljs")).default;
   const readDownload = async () => {
@@ -1198,10 +1310,10 @@ test("chart export follows the brush and includes secondary-only readings", asyn
   await page.getByLabel("Medición manual", { exact: true }).check();
   expect((await readDownload()).sheet.rowCount).toBe(8);
   await narrowToSecondaryOnly();
-  await page.getByLabel("Pozo seleccionado", { exact: true }).selectOption("well-2");
+  await openWell(page, "Pozo 2");
   await expect(page.getByText("No hay mediciones de nivel freático para los filtros seleccionados.", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Descargar", exact: true })).toBeDisabled();
-  await page.getByLabel("Pozo seleccionado", { exact: true }).selectOption("well-1");
+  await openWell(page, "Pozo 1");
   expect((await readDownload()).sheet.rowCount).toBe(8);
 });
 
@@ -1232,7 +1344,7 @@ test("Excel validation download maps server rows and clears after source changes
   });
   await signIn(page, false);
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
-  await page.getByRole("tab", { name: "Agregar medición", exact: true }).click();
+  await page.getByRole("button", { name: "Agregar medición", exact: true }).click();
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Mediciones");
@@ -1257,10 +1369,9 @@ test("Excel validation download maps server rows and clears after source changes
   expect(marked.getCell("E8").value).toBe("Segunda");
   expect(JSON.stringify(marked.getCell("G1").note)).toContain("60 errores");
   expect(annotated.getWorksheet("Revisión de validación CAS")!.getCell("B3").text).toContain("60 errores");
-  await page.getByRole("tab", { name: "Monitoreo de pozos", exact: true }).click();
-  await page.getByLabel("Pozo seleccionado", { exact: true }).selectOption("well-2");
-  await page.getByRole("tab", { name: "Agregar medición", exact: true }).click();
-  await expect(wellSelect).toHaveValue("");
+    await openWell(page, "Pozo 2");
+  await page.getByRole("button", { name: "Agregar medición", exact: true }).click();
+  await expect(wellSelect).toHaveValue("well-2");
   await expect(page.getByRole("button", { name: "Descargar Excel con observaciones", exact: true })).toHaveCount(0);
   await page.getByLabel("Pozo para la carga", { exact: true }).selectOption("well-1");
   marked.getCell("F8").value = 6.5;
@@ -1277,9 +1388,8 @@ test("Excel validation download maps server rows and clears after source changes
   await page.getByRole("button", { name: "Cargar mediciones", exact: true }).click();
   await expect.poll(() => Boolean(releaseLateError)).toBe(true);
   await expect(page.getByLabel("Pozo para la carga", { exact: true })).toBeDisabled();
-  await page.getByRole("tab", { name: "Monitoreo de pozos", exact: true }).click();
-  await page.getByLabel("Pozo seleccionado", { exact: true }).selectOption("well-1");
-  await page.getByRole("tab", { name: "Agregar medición", exact: true }).click();
+    await openWell(page, "Pozo 1");
+  await page.getByRole("button", { name: "Agregar medición", exact: true }).click();
   const lateResponse = page.waitForResponse((response) => batchUrl.test(response.url()));
   await releaseLateError!();
   await (await lateResponse).finished();
@@ -1308,7 +1418,7 @@ test("re-uploading a workbook that changes stored values asks to confirm before 
   });
   await signIn(page, false);
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
-  await page.getByRole("tab", { name: "Agregar medición", exact: true }).click();
+  await page.getByRole("button", { name: "Agregar medición", exact: true }).click();
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Mediciones");
@@ -1351,7 +1461,7 @@ test("a water sample far from its visit is saved only after the user confirms it
   });
   await signIn(page, false);
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
-  await page.getByRole("tab", { name: "Agregar medición", exact: true }).click();
+  await page.getByRole("button", { name: "Agregar medición", exact: true }).click();
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Hoja2");
@@ -1383,7 +1493,7 @@ test("the well registry lists every well with search and paging", async ({ page,
   await context.route("**/api/v1/wells/cas/mine", (route) => route.fulfill({ json: [{ id: "cas-1", code: "CAS2", name: "Copiapó", active: true }] }));
   await signIn(page, false);
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
-  await page.getByRole("tab", { name: "Administrar pozos", exact: true }).click();
+  await page.getByRole("button", { name: "Administrar pozos", exact: true }).click();
   const rows = page.locator(".registry-row");
   await expect(rows).toHaveCount(20);
   await expect(page.getByText("Mostrando 20 de 38 pozos.", { exact: true })).toBeVisible();
@@ -1423,7 +1533,7 @@ test("clearing the work code of a well with telemetry asks for confirmation", as
   });
   await signIn(page, false);
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
-  await page.getByRole("tab", { name: "Administrar pozos", exact: true }).click();
+  await page.getByRole("button", { name: "Administrar pozos", exact: true }).click();
   await page.getByRole("button", { name: "Editar pozo Santa Rosa 2" }).click();
   await page.getByLabel(/^Código de obra/).fill("");
   await page.getByRole("button", { name: "Guardar cambios", exact: true }).click();
@@ -1478,7 +1588,7 @@ test("well creation shows distinct diagnostics for API responses and a missing r
 
   await signIn(page, false);
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
-  await page.getByRole("tab", { name: "Administrar pozos", exact: true }).click();
+  await page.getByRole("button", { name: "Administrar pozos", exact: true }).click();
   const form = page.locator(".registry-editor-form");
   const submit = form.getByRole("button", { name: "Crear pozo", exact: true });
   await expect(form.getByRole("combobox", { name: "CAS *", exact: true })).toHaveValue("cas-1");
@@ -1570,7 +1680,7 @@ test("manual recorder directory shares entries and remembers each signed-in user
 
   const openEntry = async () => {
     await page.getByRole("button", { name: "Pozos", exact: true }).click();
-    await page.getByRole("tab", { name: "Agregar medición", exact: true }).click();
+    await page.getByRole("button", { name: "Agregar medición", exact: true }).click();
     await expect(page.getByLabel("Registrado por *")).toBeEnabled();
   };
   await signIn(page, false, writer());

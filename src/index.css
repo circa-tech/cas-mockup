@@ -5315,3 +5315,100 @@ body {
   padding: 0 14px;
   cursor: pointer;
 }
+
+/* Wells: selection, record and data dialog (CIRCA-218) */
+.well-page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.well-page-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.well-action { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border: 1px solid #c9d3de; border-radius: 8px; background: #fff; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.well-action:hover { background: #f3f8fd; }
+.well-action.is-primary { border-color: var(--blue); background: var(--blue); color: #fff; }
+.well-action.is-primary:hover { background: color-mix(in srgb, var(--blue) 82%, black); }
+.well-action:focus-visible, .well-chip:focus-visible, .well-list-row:focus-visible, .well-back-link:focus-visible, .well-clear-filter:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+.well-filter-bar { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 14px 16px; }
+.well-search { display: flex; flex: 1 1 320px; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid #c9d3de; border-radius: 8px; background: #fff; color: var(--muted); }
+.well-search:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(31, 110, 173, .15); }
+.well-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 15px; }
+.well-subsector-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.well-subsector-filter > span { color: var(--muted); font-size: 13px; font-weight: 600; }
+.well-chip { min-height: 36px; padding: 0 12px; border: 1px solid #c9d3de; border-radius: 999px; background: #fff; color: #33475c; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.well-chip[aria-pressed="true"] { border-color: #7fb3dc; background: #e8f3fc; color: #174f7d; font-weight: 600; }
+.well-clear-filter { min-height: 36px; padding: 0 8px; border: 0; background: none; color: var(--blue); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.well-result-count { margin: 0 0 0 auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+
+.well-selection-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 18px; align-items: start; }
+.well-selection-map .panel-content { display: grid; gap: 10px; padding: 12px; }
+.well-selection-map .status-leaflet-map { height: 520px; }
+.well-selection-list .panel-content { padding: 0; }
+.well-list { max-height: 620px; overflow-y: auto; }
+.well-list ul { margin: 0; padding: 0; list-style: none; }
+.well-list-group h4 { position: sticky; top: 37px; z-index: 1; margin: 0; padding: 9px 14px 6px; border-top: 1px solid #e3e9ef; background: #f2f6f9; color: #33475c; font-size: 13px; font-weight: 700; }
+.well-list-group h4 span { color: var(--muted); font-weight: 500; }
+.well-list-row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.3fr) 84px 84px 92px; gap: 12px; align-items: center; width: 100%; padding: 10px 14px; border: 0; border-top: 1px solid #edf1f5; background: #fff; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.well-list-row:hover { background: #f3f8fd; }
+.well-list-row.is-head { position: sticky; top: 0; z-index: 2; border-top: 0; background: #f7f9fb; color: var(--muted); font-size: 12px; font-weight: 600; cursor: default; }
+.well-list-row .status-pill { justify-self: start; padding: 4px 10px; }
+.well-list-name { display: grid; min-width: 0; }
+.well-list-name strong, .well-list-name small, .well-list-titular { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.well-list-name small { color: var(--muted); font-size: 12px; }
+.well-list-titular { color: #33475c; }
+.well-list-empty { margin: 0; padding: 28px 16px; color: var(--muted); text-align: center; }
+
+.well-detail-head { display: grid; gap: 10px; }
+.well-back-link { display: inline-flex; align-items: center; gap: 6px; justify-self: start; min-height: 36px; color: var(--blue); font-size: 14px; font-weight: 600; text-decoration: none; }
+.well-back-link:hover { text-decoration: underline; }
+.well-detail-title { display: grid; gap: 6px; }
+.well-detail-title > div { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.well-detail-title h2 { margin: 0; font-size: 26px; letter-spacing: -0.015em; }
+.well-detail-title p { margin: 0; color: var(--muted); }
+
+.well-record-current { grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid #edf1f5; }
+.well-record-current time { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.well-record-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.well-record-section { display: grid; align-content: start; gap: 12px; min-width: 0; padding: 16px; }
+.well-record-section + .well-record-section { border-left: 1px solid #edf1f5; }
+.well-record-section h3 { margin: 0; font-size: 15px; font-weight: 650; }
+.well-record-list { display: grid; gap: 12px; margin: 0; }
+.well-record-list dt { color: var(--muted); font-size: 12px; }
+.well-record-list dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.well-record .is-missing, .well-data-dialog .is-missing { color: #a2541a; font-style: italic; font-weight: 400; }
+.well-record-location .well-geographic-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; }
+.status-leaflet-map.is-well-location { height: 220px; }
+.well-record-footer { display: flex; justify-content: flex-end; padding: 10px 16px; border-top: 1px solid #edf1f5; background: #f7f9fb; }
+
+.well-data-dialog { width: min(920px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); margin: auto; padding: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: 0 24px 80px rgba(15, 35, 65, .24); }
+.well-data-dialog[open] { display: flex; flex-direction: column; }
+.well-data-dialog::backdrop { background: rgba(19, 35, 55, .42); }
+.well-data-dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 18px 22px; border-bottom: 1px solid #edf1f5; }
+.well-data-dialog-head h2 { margin: 0; font-size: 19px; }
+.well-data-dialog-head p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.well-data-dialog-head p.is-missing { font-style: normal; font-weight: 600; }
+.well-data-dialog-close { display: flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; border: 0; border-radius: 8px; background: #f2f5f8; color: #33475c; cursor: pointer; }
+.well-data-dialog-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 32px; padding: 6px 22px 22px; overflow-y: auto; }
+.well-data-dialog-body section { display: grid; align-content: start; gap: 10px; padding-top: 16px; }
+.well-data-dialog-body h3 { margin: 0; color: var(--muted); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+.well-data-dialog-body dl { display: grid; gap: 10px; margin: 0; }
+.well-data-dialog-body dt { color: var(--muted); font-size: 12px; }
+.well-data-dialog-body dd { margin: 2px 0 0; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.well-data-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 12px 22px; border-top: 1px solid #edf1f5; background: #f7f9fb; }
+
+@media (max-width: 1180px) {
+  .well-selection-grid, .well-record-body { grid-template-columns: 1fr; }
+  .well-record-section + .well-record-section { border-left: 0; border-top: 1px solid #edf1f5; }
+  .well-selection-map .status-leaflet-map { height: 380px; }
+  .well-list { max-height: none; }
+}
+@media (max-width: 760px) {
+  .well-record-current { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .well-result-count { margin-left: 0; }
+  .well-list-row.is-head { display: none; }
+  .well-list-group h4 { top: 0; }
+  .well-list-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+  .well-list-row .well-list-name { grid-column: 1; }
+  .well-list-row .status-pill { grid-column: 2; grid-row: 1; justify-self: end; }
+  .well-list-row .well-list-titular { grid-column: 1 / -1; font-size: 13px; }
+  .well-list-row [data-label] { font-size: 13px; color: #33475c; }
+  .well-list-row [data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  .well-record-location .well-geographic-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .well-page-actions, .well-page-actions .well-action { flex: 1 1 auto; }
+}

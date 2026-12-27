@@ -1,11 +1,9 @@
 import type { LineChartBrushRange } from "../../components/lineChartData";
 import { chartExportFilename, createChartWorkbook, plottedWellRows } from "./wellChartExport";
 import { downloadWorkbook } from "../../utils/workbook";
-import { Download, Gauge, Radio, Waves } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { ArrowLeft, ClipboardPlus, Download, Pencil, Settings2 } from "lucide-react";
+import { type Dispatch, type ReactNode, type SetStateAction, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { KpiCard } from "../../components/KpiCard";
-import { MiniSparkline } from "../../components/MiniSparkline";
 import { Panel } from "../../components/Panel";
 import { RemoteDataState } from "../../components/RemoteDataState";
 import { SimpleLineChart, type LinePoint, type LineSeries } from "../../components/SimpleLineChart";
@@ -19,51 +17,33 @@ import {
 } from "../../services/wellsApi";
 import { queryKeys } from "../../lib/queryKeys";
 import { geographicToUtm, parseUtmZone } from "./coordinateConversion";
-import {
-  chartPalette,
-  waterQualityRecords,
-  type WaterQualityStatus,
-  type WellMapPoint,
-  type WellMeasurementVariable,
-} from "../../data/mockupData";
+import type { WellMapPoint, WellMeasurementVariable } from "../../data/mockupData";
 import type { RemoteLoadStatus } from "../../types/remote";
-import { chileTimeZone, dateInChile, toZonedDateTimeIso, formatRelativeAge, formatShortDateTime } from "../../utils/date";
-import { freshnessClassMap, freshnessLabelMap } from "../../utils/freshness";
-import {
-  getCurrentValue,
-  getDailyChangeValue,
-  getRangeValue,
-} from "./wellMetrics";
+import { chileTimeZone, dateInChile, toZonedDateTimeIso, formatRelativeAge } from "../../utils/date";
+import { freshnessClassMap } from "../../utils/freshness";
+import { WellDataDialog } from "./WellDataDialog";
+import { shortStatusLabel } from "./WellsSelectionScreen";
 
-type WellsMonitoringTabProps = {
+type WellDetailScreenProps = {
   authIdToken: string | null;
-  errorMessage: string | null;
+  /** Chart controls are kept while the user moves between wells. */
+  chartPreferences: WellChartPreferences;
+  onChartPreferencesChange: Dispatch<SetStateAction<WellChartPreferences>>;
+  canAddMeasurement: boolean;
+  canEditWell: boolean;
+  entry: WellRegistryEntry | undefined;
   isLoggedIn: boolean;
+  notice?: ReactNode;
   now: Date;
-  onSelectWell: (wellId: string) => void;
-  selectedWellId: string;
+  onAddMeasurement: () => void;
+  onBack: (() => void) | null;
+  onEditWell: () => void;
+  /** Only when there is no selection screen to reach it from (single-well users). */
+  onManageWells: (() => void) | null;
   status: RemoteLoadStatus;
-  subnav: ReactNode;
-  wellRegistryEntries: WellRegistryEntry[];
-  wells: WellMapPoint[];
+  subsector: string;
+  well: WellMapPoint;
 };
-
-const qualityClassMap: Record<WaterQualityStatus, string> = {
-  good: "is-good",
-  watch: "is-warning",
-  alert: "is-danger",
-};
-
-const qualityLabelMap: Record<WaterQualityStatus, string> = {
-  good: "Buena",
-  watch: "Atención",
-  alert: "Alerta",
-};
-
-const sourceLabelMap = {
-  telemetry: "Telemetría (automática)",
-  manual: "Medición manual",
-} as const;
 
 type LevelCondition = NonNullable<LinePoint["condition"]>;
 type MeasurementSource = "api" | "manual";
@@ -89,6 +69,20 @@ const levelSeriesColors: Record<SelectableLevelCondition, string> = {
 const secondarySeriesColor = "#007A59";
 
 type ChartPeriod = "24h" | "7d" | "1m" | "3m" | "6m" | "1y" | "all";
+
+export type WellChartPreferences = {
+  period: ChartPeriod;
+  secondaryVariable: WellMeasurementVariable | null;
+  levelConditions: SelectableLevelCondition[];
+  sources: MeasurementSource[];
+};
+
+export const defaultWellChartPreferences: WellChartPreferences = {
+  period: "7d",
+  secondaryVariable: "flowRate",
+  levelConditions: ["static", "dynamic", "unknown"],
+  sources: ["api", "manual"],
+};
 
 const chartPeriodOptions: { value: ChartPeriod; label: string }[] = [
   { value: "24h", label: "Últimas 24 Horas" },
@@ -138,40 +132,6 @@ const formatOptionalMeters = (value: number | string | null | undefined) => {
 
 const hasMetadataValue = (value: number | string | null | undefined) =>
   value !== null && value !== undefined && String(value).trim() !== "";
-
-const catchmentStatusLabelMap = {
-  operativa: "Operativa",
-  deshabilitada: "Deshabilitada",
-  pozo_monitoreo: "Pozo de monitoreo",
-} as const;
-
-const monthLabels = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"];
-const englishMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-const parseSeriesDate = (label: string) => {
-  const numeric = /^(\d{1,2})\/(\d{1,2})/.exec(label);
-  if (numeric) return { day: Number(numeric[1]), month: Number(numeric[2]) };
-
-  const iso = /^\d{4}-(\d{2})-(\d{2})/.exec(label);
-  if (iso) return { day: Number(iso[2]), month: Number(iso[1]) };
-
-  const short = /^([A-Za-z]{3})\s+(\d{1,2})/.exec(label);
-  if (short) return { day: Number(short[2]), month: englishMonths.indexOf(short[1]) + 1 };
-
-  return null;
-};
-
-const formatSeriesPeriod = (points: LinePoint[]) => {
-  const first = parseSeriesDate(points[0]?.label ?? "");
-  const last = parseSeriesDate(points.at(-1)?.label ?? "");
-  if (!first || !last || !monthLabels[first.month - 1] || !monthLabels[last.month - 1]) {
-    return "Variación en el período";
-  }
-  const range = first.month === last.month
-    ? `${first.day} al ${last.day} ${monthLabels[last.month - 1]}`
-    : `${first.day} ${monthLabels[first.month - 1]} al ${last.day} ${monthLabels[last.month - 1]}`;
-  return `Variación en el período (${range})`;
-};
 
 const toLevelChartSeries = (
   well: WellMapPoint,
@@ -411,30 +371,75 @@ const buildHistoricalMeasurementSeries = (
   return result;
 };
 
-export function WellsMonitoringTab({
+const formatReadingDate = (value: string) => new Intl.DateTimeFormat("es-CL", {
+  timeZone: chileTimeZone,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+}).format(new Date(value));
+
+type CurrentReading = { value: number; measuredAt: string } | null;
+
+/** The latest totalizer reading in the history the record already loads. */
+const latestTotalizer = (points: readonly WellMeasurementHistoryPoint[]): CurrentReading =>
+  points.reduce<CurrentReading>((latest, point) => {
+    const value = point.values.totalizer;
+    if (value === null || value === undefined || !Number.isFinite(value)) return latest;
+    return !latest || Date.parse(point.measured_at) > Date.parse(latest.measuredAt)
+      ? { value, measuredAt: point.measured_at }
+      : latest;
+  }, null);
+
+const latestSeriesReading = (points: readonly LinePoint[] | undefined): CurrentReading => {
+  const last = points?.at(-1);
+  return last?.timestamp === undefined ? null : { value: last.value, measuredAt: new Date(last.timestamp).toISOString() };
+};
+
+export function WellDetailScreen({
   authIdToken,
-  errorMessage,
+  chartPreferences,
+  onChartPreferencesChange,
+  canAddMeasurement,
+  canEditWell,
+  entry,
   isLoggedIn,
+  notice,
   now,
-  onSelectWell,
-  selectedWellId,
+  onAddMeasurement,
+  onBack,
+  onEditWell,
+  onManageWells,
   status,
-  subnav,
-  wellRegistryEntries,
-  wells,
-}: WellsMonitoringTabProps) {
+  subsector,
+  well,
+}: WellDetailScreenProps) {
   const [chartBrush, setChartBrush] = useState<{ scope: string; range: LineChartBrushRange } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [selectedChartPeriod, setSelectedChartPeriod] = useState<ChartPeriod>("7d");
+  const [dataDialogOpen, setDataDialogOpen] = useState(false);
+  const preference = <K extends keyof WellChartPreferences>(key: K) =>
+    (value: SetStateAction<WellChartPreferences[K]>) => onChartPreferencesChange((current) => ({
+      ...current,
+      [key]: typeof value === "function"
+        ? (value as (previous: WellChartPreferences[K]) => WellChartPreferences[K])(current[key])
+        : value,
+    }));
+  const {
+    period: selectedChartPeriod,
+    secondaryVariable: selectedSecondaryVariable,
+    levelConditions: selectedLevelConditions,
+    sources: selectedMeasurementSources,
+  } = chartPreferences;
+  const setSelectedChartPeriod = preference("period");
+  const setSelectedSecondaryVariable = preference("secondaryVariable");
+  const setSelectedLevelConditions = preference("levelConditions");
+  const setSelectedMeasurementSources = preference("sources");
   const historyRange = getChartHistoryRange(now, selectedChartPeriod);
   const historyResolution = getChartHistoryResolution(selectedChartPeriod);
-  const chartWellId = wells.find((well) => well.id === selectedWellId)?.id
-    ?? wells[0]?.id
-    ?? selectedWellId;
-  const historyWellId = wellRegistryEntries.find(
-    (entry) => entry.id === chartWellId || entry.codigoObra === chartWellId,
-  )?.id ?? chartWellId;
+  const historyWellId = entry?.id ?? well.id;
   const historyQuery = useQuery({
     queryKey: queryKeys.wells.history(authIdToken, historyWellId, historyRange, historyResolution),
     queryFn: ({ signal }) => fetchWellMeasurementHistory(
@@ -447,16 +452,9 @@ export function WellsMonitoringTab({
         signal,
       },
     ),
-    enabled: isLoggedIn && status === "ready" && Boolean(authIdToken && historyWellId && wells.length > 0),
+    enabled: isLoggedIn && status === "ready" && Boolean(authIdToken && historyWellId),
     staleTime: 5 * 60 * 1000,
   });
-  const [selectedSecondaryVariable, setSelectedSecondaryVariable] = useState<WellMeasurementVariable | null>("flowRate");
-  const [selectedLevelConditions, setSelectedLevelConditions] = useState<SelectableLevelCondition[]>([
-    "static", "dynamic", "unknown",
-  ]);
-  const [selectedMeasurementSources, setSelectedMeasurementSources] = useState<MeasurementSource[]>([
-    "api", "manual",
-  ]);
   const measurementSourceSummary = selectedMeasurementSources.length === measurementSourceOptions.length
     ? "Medición API y manual"
     : measurementSourceOptions
@@ -470,7 +468,6 @@ export function WellsMonitoringTab({
       .map((condition) => condition.label)
       .join(", ") || "Ninguna condición";
 
-  const selectedWell = wells.find((well) => well.id === selectedWellId) ?? wells[0];
   const chartResolution = isLoggedIn
     ? historyQuery.data?.resolution ?? historyResolution
     : "native";
@@ -483,21 +480,21 @@ export function WellsMonitoringTab({
 
   // A new data array makes the Recharts brush reset its drag state.
   // Keep these series stable when only the visible range changes.
-  const { primaryChartSeries, secondaryChartSeries, selectedLevelPoints, selectedChartSeries } = useMemo(() => {
-    const chartWell = !isLoggedIn || !selectedWell ? selectedWell : {
-      ...selectedWell,
+  const { primaryChartSeries, secondaryChartSeries, selectedChartSeries } = useMemo(() => {
+    const chartWell = !isLoggedIn ? well : {
+      ...well,
       measurementSeriesByVariable: buildHistoricalMeasurementSeries(
         historyQuery.data?.points ?? [],
         chartResolution,
       ),
     };
-    const primary = chartWell ? filterSeriesByPeriod(toLevelChartSeries(
+    const primary = filterSeriesByPeriod(toLevelChartSeries(
       chartWell,
       selectedLevelConditions,
       selectedMeasurementSources,
       chartResolution === "daily",
-    ), selectedChartPeriod, now, chartResolution) : [];
-    const secondary = chartWell && secondaryVariable ? filterSeriesByPeriod(
+    ), selectedChartPeriod, now, chartResolution);
+    const secondary = secondaryVariable ? filterSeriesByPeriod(
       toVariableChartSeries(chartWell, secondaryVariable, selectedMeasurementSources),
       selectedChartPeriod, now, chartResolution,
     ) : [];
@@ -505,104 +502,42 @@ export function WellsMonitoringTab({
     return {
       primaryChartSeries: primary,
       secondaryChartSeries: secondary,
-      selectedLevelPoints: levelPoints,
       selectedChartSeries: levelPoints.length > 0 ? [...primary, ...secondary] : [],
     };
   }, [chartResolution, historyQuery.data, isLoggedIn, now, secondaryVariable, selectedChartPeriod,
-    selectedLevelConditions, selectedMeasurementSources, selectedWell]);
+    selectedLevelConditions, selectedMeasurementSources, well]);
 
   // A different selection or delivered history starts at full range.
   const brushScope = JSON.stringify([
     historyWellId, selectedChartPeriod, historyRange.start_date, historyRange.end_date,
     selectedSecondaryVariable, selectedLevelConditions, selectedMeasurementSources,
-    isLoggedIn ? historyQuery.dataUpdatedAt : selectedWell?.measurementSeriesByVariable,
+    isLoggedIn ? historyQuery.dataUpdatedAt : well.measurementSeriesByVariable,
   ]);
 
-  if (isLoggedIn && (status === "loading" || status === "error" || wells.length === 0)) {
-    const isLoading = status === "loading";
-    return (
-      <div className="view-stack well-monitoring">
-        <WellsIntro />
-        {subnav}
-        <Panel
-          title={isLoading ? "Cargando pozos" : "Pozos sin datos"}
-          subtitle="Lectura de mediciones subterraneas desde la API"
-        >
-          <RemoteDataState
-            message={
-              isLoading
-                ? "Consultando datos reales de pozos."
-                : errorMessage ?? "La API no entrego pozos disponibles para este usuario."
-            }
-            title={isLoading ? "Cargando datos reales" : "Sin datos disponibles"}
-            tone={isLoading ? "loading" : "error"}
-          />
-        </Panel>
-      </div>
-    );
-  }
-
-  if (!selectedWell) {
-    return (
-      <div className="view-stack well-monitoring">
-        <div className="view-intro">
-          <h2>Pozos y calidad de agua</h2>
-          <p>No hay pozos disponibles.</p>
-        </div>
-      </div>
-    );
-  }
-
-  const selectedWellRegistryEntry = wellRegistryEntries.find(
-    (entry) => entry.id === selectedWell.id || entry.codigoObra === selectedWell.id,
-  );
-  const selectedLatitude = selectedWellRegistryEntry?.lat ?? selectedWell.lat;
-  const selectedLongitude = selectedWellRegistryEntry?.lng ?? selectedWell.lng;
-  const storedUtmZone = parseUtmZone(selectedWellRegistryEntry?.huso ?? "");
-  const calculatedUtm = geographicToUtm(
-    selectedLatitude,
-    selectedLongitude,
-    storedUtmZone?.zone,
-  );
-  const utmEasting = hasMetadataValue(selectedWellRegistryEntry?.utmEasting)
-    ? selectedWellRegistryEntry?.utmEasting
-    : calculatedUtm?.easting;
-  const utmNorthing = hasMetadataValue(selectedWellRegistryEntry?.utmNorthing)
-    ? selectedWellRegistryEntry?.utmNorthing
-    : calculatedUtm?.northing;
-  const utmZone = hasMetadataValue(selectedWellRegistryEntry?.huso)
-    ? selectedWellRegistryEntry?.huso
+  const latitude = entry?.lat ?? well.lat;
+  const longitude = entry?.lng ?? well.lng;
+  const storedUtmZone = parseUtmZone(entry?.huso ?? "");
+  const calculatedUtm = geographicToUtm(latitude, longitude, storedUtmZone?.zone);
+  const utmEasting = hasMetadataValue(entry?.utmEasting) ? entry?.utmEasting : calculatedUtm?.easting;
+  const utmNorthing = hasMetadataValue(entry?.utmNorthing) ? entry?.utmNorthing : calculatedUtm?.northing;
+  const utmZone = hasMetadataValue(entry?.huso)
+    ? entry?.huso
     : calculatedUtm
       ? `${calculatedUtm.zone}${calculatedUtm.hemisphere}`
       : null;
-  const datum = hasMetadataValue(selectedWellRegistryEntry?.datum)
-    ? selectedWellRegistryEntry?.datum
-    : calculatedUtm
-      ? "WGS84"
-      : null;
-  const waterByWell = new Map(waterQualityRecords.map((record) => [record.wellId, record]));
-  const selectedQuality = waterByWell.get(selectedWell.id);
-  const wellRows = wells.map((well) => ({
-    ...well,
-    currentLevel: getCurrentValue(well.levelSeries),
-    dailyChange: well.dailyChange ?? getDailyChangeValue(well.levelSeries),
-    qualityStatus: waterByWell.get(well.id)?.qualityStatus,
-  }));
-  const wellsFreshCount = wells.filter((well) => well.status !== "stale").length;
-  const wellsStaleCount = wells.filter((well) => well.status === "stale").length;
-  const manualWells = wells.filter((well) =>
-    Object.values(well.measurementSeriesByVariable ?? {}).some(
-      (series) => (series?.manual.length ?? 0) > 0,
-    ),
-  ).length;
-  const maxUpdate = wells.reduce((latest, well) => {
-    if (!latest) {
-      return well.lastUpdate;
-    }
-    return new Date(well.lastUpdate).getTime() > new Date(latest).getTime()
-      ? well.lastUpdate
-      : latest;
-  }, "");
+  const datum = hasMetadataValue(entry?.datum) ? entry?.datum : calculatedUtm ? "WGS84" : null;
+  const totalizer = isLoggedIn
+    ? latestTotalizer(historyQuery.data?.points ?? [])
+    : latestSeriesReading(well.measurementSeriesByVariable?.totalizer?.all);
+  const currentReadings: [string, CurrentReading, (value: number) => string][] = [
+    ["Nivel dinámico", well.latestDynamicLevel ?? null, formatMeters],
+    ["Nivel estático", well.latestStaticLevel ?? null, formatMeters],
+    ["Caudal", well.latestFlow ?? null, (value) => `${formatOptionalNumber(value, 2)} L/s`],
+    ["Totalizador", totalizer, (value) => `${formatOptionalNumber(value, 0)} m³`],
+  ];
+  const titular = entry?.titularName?.trim() || null;
+  const codigoObra = entry?.codigoObra?.trim() || null;
+
   if (chartBrush && chartBrush.scope !== brushScope) setChartBrush(null);
   const brushRange = chartBrush?.scope === brushScope ? chartBrush.range : undefined;
   const exportRows = plottedWellRows(primaryChartSeries, secondaryChartSeries, brushRange);
@@ -611,208 +546,135 @@ export function WellsMonitoringTab({
   ).size;
   const [minSeriesValue, maxSeriesValue] = getSeriesDomain(primaryChartSeries);
   const [minSecondaryValue, maxSecondaryValue] = getSeriesDomain(secondaryChartSeries);
-  const dailyChange = selectedWell.dailyChange ?? getDailyChangeValue(selectedWell.levelSeries);
-  const dailyChangeDescription = dailyChange > 0
-    ? `el agua subió ${formatMeters(dailyChange)}`
-    : dailyChange < 0
-      ? `el agua bajó ${formatMeters(Math.abs(dailyChange))}`
-      : "sin cambio";
   return (
-    <div className="view-stack well-monitoring">
-      <WellsIntro />
-      {subnav}
-
-      <div className="stat-grid">
-        <KpiCard
-          delayMs={0}
-          icon={Waves}
-          title="Pozos reportando"
-          value={`${wellsFreshCount} de ${wells.length}`}
-          note={`${wellsStaleCount} sin datos hace más de 48 h`}
-          noteTone={wellsStaleCount > 0 ? "negative" : "positive"}
-        />
-        <KpiCard
-          delayMs={80}
-          icon={Radio}
-          title="Pozos con lectura manual"
-          value={String(manualWells)}
-          note="Datos ingresados a mano desde celular o tablet"
-          noteTone="neutral"
-        />
-        <KpiCard
-          delayMs={160}
-          icon={Gauge}
-          title="Último dato recibido"
-          value={formatShortDateTime(maxUpdate)}
-          note={formatRelativeAge(maxUpdate, now).toLocaleLowerCase("es-CL")}
-          noteTone="neutral"
-        />
-      </div>
-
-      <div className="map-detail-grid">
-        <Panel
-          className="well-map-panel"
-          title="Mapa de pozos"
-          subtitle={`Ubicación de ${selectedWell.name}`}
-        >
-          <dl className="well-geographic-summary" aria-label="Coordenadas del pozo">
+    <div className="view-stack well-monitoring well-detail">
+      <div className="well-detail-head">
+        {onBack && (
+          <a
+            href="#pozos"
+            className="well-back-link"
+            onClick={(event) => {
+              event.preventDefault();
+              onBack();
+            }}
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+            Todos los pozos
+          </a>
+        )}
+        <div className="well-page-head">
+          <div className="well-detail-title">
             <div>
-              <dt>Latitud</dt>
-              <dd>{formatOptionalNumber(selectedLatitude, 5)}°</dd>
+              <h2>{well.name}</h2>
+              <span className={`status-pill ${freshnessClassMap[well.status]}`}>
+                {shortStatusLabel[well.status]}
+              </span>
             </div>
-            <div>
-              <dt>Longitud</dt>
-              <dd>{formatOptionalNumber(selectedLongitude, 5)}°</dd>
-            </div>
-            <div>
-              <dt>Este UTM</dt>
-              <dd>{formatOptionalMeters(utmEasting)}</dd>
-            </div>
-            <div>
-              <dt>Norte UTM</dt>
-              <dd>{formatOptionalMeters(utmNorthing)}</dd>
-            </div>
-            <div>
-              <dt>Huso</dt>
-              <dd>{utmZone || "Sin dato"}</dd>
-            </div>
-            <div>
-              <dt>Datum</dt>
-              <dd>{datum || "Sin dato"}</dd>
-            </div>
-          </dl>
-          <StatusLeafletMap
-            initialCenter={[selectedLatitude, selectedLongitude]}
-            initialZoom={16}
-            points={[{
-              id: selectedWell.id,
-              name: selectedWell.name,
-              lat: selectedLatitude,
-              lng: selectedLongitude,
-              status: selectedWell.status,
-              sourceType: selectedWell.sourceType,
-              lastUpdate: selectedWell.lastUpdate,
-              qualityStatus: selectedQuality?.qualityStatus,
-            }]}
-            selectedPointId={selectedWell.id}
-            selectedPointZoom={16}
-            onSelect={onSelectWell}
-          />
-          <div className="map-legend">
-            <span><i className="legend-dot fresh" /> Al día (menos de 24 h)</span>
-            <span><i className="legend-dot warning" /> Atrasado (1 a 2 días)</span>
-            <span><i className="legend-dot stale" /> Sin datos (más de 2 días)</span>
-            <span><i className="legend-dot quality-alert" /> ! Alerta de calidad</span>
+            <p>
+              {[titular ?? "Sin titular", subsector, `último dato ${formatRelativeAge(well.lastUpdate, now).toLocaleLowerCase("es-CL")}`].join(" · ")}
+            </p>
           </div>
-        </Panel>
-
-        <Panel
-          title={
-            <label className="well-detail-selector-title">
-              <span>Selecciona un Pozo</span>
-              <select
-                className="well-detail-well-selector"
-                aria-label="Pozo seleccionado"
-                value={selectedWell.id}
-                onChange={(event) => onSelectWell(event.target.value)}
-              >
-                {wells.map((well) => (
-                  <option key={well.id} value={well.id}>
-                    {well.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          }
-        >
-          <div className="detail-kpi-grid">
-            {([
-              ["Nivel dinámico", selectedWell.latestDynamicLevel],
-              ["Nivel estático", selectedWell.latestStaticLevel],
-            ] as const).map(([label, reading]) => (
-              <article className="detail-kpi" key={label}>
-                <span>{label}</span>
-                <strong>{reading ? formatMeters(reading.value) : "Sin registros"}</strong>
-                {reading && <time dateTime={reading.measuredAt}>{new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(reading.measuredAt))}</time>}
-              </article>
-            ))}
-            <article className="detail-kpi">
-              <span>Desde la medición anterior</span>
-              <strong>{dailyChangeDescription}</strong>
-            </article>
-            <article className="detail-kpi">
-              <span>{formatSeriesPeriod(selectedLevelPoints)}</span>
-              <strong>{formatMeters(getRangeValue(selectedLevelPoints))}</strong>
-            </article>
-          </div>
-
-          <section className="well-registry-details" aria-label="Datos técnicos del pozo">
-            <dl>
-              <div>
-                <dt>Titular</dt>
-                <dd>{selectedWellRegistryEntry?.titularName || "Sin dato"}</dd>
-              </div>
-              <div>
-                <dt>RUT del titular</dt>
-                <dd>{selectedWellRegistryEntry?.titularRut || "Sin dato"}</dd>
-              </div>
-              <div>
-                <dt>Código de obra</dt>
-                <dd>{selectedWellRegistryEntry?.codigoObra || "Sin dato"}</dd>
-              </div>
-              <div>
-                <dt>Profundidad total</dt>
-                <dd>{formatOptionalMeters(selectedWellRegistryEntry?.wellDepth)}</dd>
-              </div>
-              <div>
-                <dt>Profundidad de bomba</dt>
-                <dd>{formatOptionalMeters(selectedWellRegistryEntry?.pumpDepth)}</dd>
-              </div>
-              <div>
-                <dt>Estado de captación</dt>
-                <dd>
-                  {selectedWellRegistryEntry?.catchmentStatus
-                    ? catchmentStatusLabelMap[selectedWellRegistryEntry.catchmentStatus]
-                    : "Sin dato"}
-                </dd>
-              </div>
-            </dl>
-          </section>
-
-          <div className="status-row">
-            <span className={`status-pill ${freshnessClassMap[selectedWell.status]}`}>
-              {selectedWell.status === "fresh" ? "Reportando" : freshnessLabelMap[selectedWell.status]}
-            </span>
-            <span className="status-pill is-neutral">
-              {sourceLabelMap[selectedWell.sourceType]}
-            </span>
-            <span className="status-pill is-neutral">
-              último dato {formatRelativeAge(selectedWell.lastUpdate, now).toLocaleLowerCase("es-CL")}
-            </span>
-          </div>
-
-          {selectedQuality && (
-            <div className="quality-box">
-              <div className="quality-head">
-                <strong>Calidad de agua</strong>
-                <span className={`status-pill ${qualityClassMap[selectedQuality.qualityStatus]}`}>
-                  {qualityLabelMap[selectedQuality.qualityStatus]}
-                </span>
-              </div>
-              <div className="quality-grid">
-                <span>Última muestra: {selectedQuality.lastSampleDate}</span>
-                <span>CE: {selectedQuality.conductivity.toFixed(1)} dS/m</span>
-                <span>pH: {selectedQuality.pH.toFixed(1)}</span>
-                <span>Turbidez: {selectedQuality.turbidity.toFixed(1)} NTU</span>
-              </div>
+          {(canEditWell || canAddMeasurement || onManageWells) && (
+            <div className="well-page-actions">
+              {onManageWells && (
+                <button type="button" className="well-action" onClick={onManageWells}>
+                  <Settings2 size={16} aria-hidden="true" />
+                  Administrar pozos
+                </button>
+              )}
+              {canEditWell && (
+                <button type="button" className="well-action" onClick={onEditWell}>
+                  <Pencil size={16} aria-hidden="true" />
+                  Editar pozo
+                </button>
+              )}
+              {canAddMeasurement && (
+                <button type="button" className="well-action is-primary" onClick={onAddMeasurement}>
+                  <ClipboardPlus size={16} aria-hidden="true" />
+                  Agregar medición
+                </button>
+              )}
             </div>
           )}
-        </Panel>
+        </div>
       </div>
+      {notice}
+
+      <section className="panel well-record" aria-label={`Ficha de ${well.name}`}>
+        <div className="detail-kpi-grid well-record-current" aria-label="Datos actuales">
+          {currentReadings.map(([label, reading, format]) => (
+            <article className="detail-kpi" key={label}>
+              <span>{label}</span>
+              <strong>{reading ? format(reading.value) : "Sin registros"}</strong>
+              {reading && <time dateTime={reading.measuredAt}>{formatReadingDate(reading.measuredAt)}</time>}
+            </article>
+          ))}
+        </div>
+        <div className="well-record-body">
+          <section className="well-record-section" aria-labelledby="well-record-features">
+            <h3 id="well-record-features">Características</h3>
+            <dl className="well-record-list">
+              <div><dt>Titular</dt><dd className={titular ? "" : "is-missing"}>{titular ?? "Sin dato"}</dd></div>
+              <div><dt>Código de obra</dt><dd className={codigoObra ? "" : "is-missing"}>{codigoObra ?? "Sin dato"}</dd></div>
+              <div>
+                <dt>Profundidad de bomba</dt>
+                <dd className={hasMetadataValue(entry?.pumpDepth) ? "" : "is-missing"}>{formatOptionalMeters(entry?.pumpDepth)}</dd>
+              </div>
+              <div><dt>Subsector</dt><dd>{subsector}</dd></div>
+            </dl>
+          </section>
+          <section className="well-record-section well-record-location" aria-labelledby="well-record-location">
+            <h3 id="well-record-location">Ubicación</h3>
+            <StatusLeafletMap
+              className="is-well-location"
+              initialCenter={[latitude, longitude]}
+              initialZoom={16}
+              points={[{
+                id: well.id,
+                name: well.name,
+                lat: latitude,
+                lng: longitude,
+                status: well.status,
+                sourceType: well.sourceType,
+                lastUpdate: well.lastUpdate,
+              }]}
+              selectedPointId={well.id}
+              selectedPointZoom={16}
+            />
+            <dl className="well-geographic-summary" aria-label="Coordenadas del pozo">
+              <div><dt>Latitud</dt><dd>{formatOptionalNumber(latitude, 5)}°</dd></div>
+              <div><dt>Longitud</dt><dd>{formatOptionalNumber(longitude, 5)}°</dd></div>
+              <div><dt>Este UTM</dt><dd>{formatOptionalMeters(utmEasting)}</dd></div>
+              <div><dt>Norte UTM</dt><dd>{formatOptionalMeters(utmNorthing)}</dd></div>
+              <div><dt>Huso</dt><dd>{utmZone || "Sin dato"}</dd></div>
+              <div><dt>Datum</dt><dd>{datum || "Sin dato"}</dd></div>
+            </dl>
+          </section>
+        </div>
+        {entry && (
+          <div className="well-record-footer">
+            <button type="button" className="well-action" onClick={() => setDataDialogOpen(true)}>
+              Ver todos los datos del pozo
+            </button>
+          </div>
+        )}
+      </section>
+
+      {entry && dataDialogOpen && (
+        <WellDataDialog
+          canEditWell={canEditWell}
+          entry={entry}
+          onClose={() => setDataDialogOpen(false)}
+          onEditWell={() => {
+            setDataDialogOpen(false);
+            onEditWell();
+          }}
+        />
+      )}
 
       <Panel
         className="well-chart-panel"
-        title={`Nivel freático y otras variables · ${selectedWell.name}`}
+        title={`Nivel freático y otras variables · ${well.name}`}
         subtitle="Profundidad en metros bajo el suelo; los valores mayores indican mayor profundidad."
         actions={
           <button
@@ -824,7 +686,7 @@ export function WellsMonitoringTab({
               setExportError(null);
               try {
                 await downloadWorkbook(await createChartWorkbook(exportRows, secondaryAxisLabel),
-                  chartExportFilename(selectedWell.name, secondaryAxisLabel ?? "Nivel", exportRows));
+                  chartExportFilename(well.name, secondaryAxisLabel ?? "Nivel", exportRows));
               } catch {
                 setExportError("No pudimos preparar el archivo. Intenta descargarlo nuevamente.");
               } finally {
@@ -972,58 +834,6 @@ export function WellsMonitoringTab({
         </div>
       </Panel>
 
-      <details className="panel well-all-wells-disclosure">
-        <summary className="panel-header">
-          <div>
-            <h3>Todos los pozos</h3>
-            <p>Toca un pozo para ver su detalle</p>
-          </div>
-          <span className="well-all-wells-count">{wells.length}</span>
-        </summary>
-        <div className="panel-content">
-          <div className="comparison-list">
-            {wellRows.map((well) => (
-              <button
-                key={well.id}
-                type="button"
-                className={`comparison-row ${selectedWell.id === well.id ? "is-selected" : ""}`}
-                onClick={() => onSelectWell(well.id)}
-              >
-                <div className="comparison-main">
-                  <strong>{well.name}</strong>
-                  <span>{well.provider}</span>
-                </div>
-                <div className="comparison-metrics">
-                  <div><span>Profundidad</span><strong>{formatMeters(well.currentLevel)}</strong></div>
-                  <div>
-                    <span>Caudal</span>
-                    <strong>{well.latestFlow ? `${formatOptionalNumber(well.latestFlow.value, 2)} L/s` : "Sin dato"}</strong>
-                  </div>
-                </div>
-                <MiniSparkline
-                  points={well.levelSeries.map((point) => point.value)}
-                  color={chartPalette.chart6}
-                />
-                <span className={`status-pill ${freshnessClassMap[well.status]}`}>
-                  {freshnessLabelMap[well.status]}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </details>
-    </div>
-  );
-}
-
-function WellsIntro() {
-  return (
-    <div className="view-intro">
-      <h2>Pozos y calidad de agua</h2>
-      <p>
-        Revisa a qué profundidad está el agua en tus pozos, cómo ha cambiado y
-        si están enviando datos.
-      </p>
     </div>
   );
 }
