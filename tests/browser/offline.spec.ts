@@ -1512,6 +1512,86 @@ test("the well registry lists every well with search and paging", async ({ page,
   await expect(page.getByText("Ningún pozo coincide con la búsqueda.", { exact: true })).toBeVisible();
 });
 
+test("well record shows photos one at a time and the information folder only when linked", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  // A technical admin who records measurements in well-1 only.
+  await context.route("**/api/v1/wells/admin/me", (route) => route.fulfill({ json: { canViewWells: true, canAddMeasurements: true, canCreateWells: true, canManageWells: false, canManageCas: false } }));
+  await context.route("**/api/v1/wells/groundwater-measurements", (route) => route.fulfill({ json: ["Los Loros", "Toledo"].map((name, index) => ({
+    wellId: `well-${index + 1}`, name, lat: -27.3 - index / 10, lng: -70.5,
+    groundwaterMeasurement: { measurementDate: "2026-10-09", measurementTime: "12:00:00", waterTableDepth: 22, source: "manual" } })) }));
+  await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ json: { well_id: "well-1", resolution: "native", points: [] } }));
+  const folder = "https://drive.google.com/drive/folders/los-loros";
+  const base = { casId: "cas-1", casCode: "CAS", casName: "CAS", lng: -70.5, active: true };
+  await context.route("**/api/v1/wells/registry/mine", (route) => route.fulfill({ json: [
+    { ...base, id: "well-1", name: "Los Loros", codigoObra: "OB-1", lat: -27.3, externalFolderUrl: folder },
+    { ...base, id: "well-2", name: "Toledo", codigoObra: "OB-2", lat: -27.4, externalFolderUrl: null },
+  ] }));
+  await context.route("**/api/v1/wells/registry/writable", (route) => route.fulfill({ json: ["well-1"] }));
+  const photo = (id: string, originalFilename: string) => ({ id, wellId: "well-1", originalFilename, title: originalFilename.replace(/\.[^.]+$/, ""),
+    contentType: "image/jpeg", url: `https://signed.example.test/${id}`, createdAt: "2026-10-09T12:00:00Z" });
+  let photos = [photo("p1", "Vista general.jpg"), photo("p2", "Caseta y tablero.jpg"), photo("p3", "Caudalímetro instalado.png")];
+  const uploads: string[] = [];
+  const deletes: string[] = [];
+  await context.route("**/api/v1/wells/registry/well-1/photos", async (route) => {
+    if (route.request().method() === "POST") {
+      const body = route.request().postDataBuffer()?.toString("latin1") ?? "";
+      uploads.push(body);
+      photos = [...photos, photo("p4", "Boca del pozo.png")];
+      return route.fulfill({ status: 201, json: photos.at(-1) });
+    }
+    return route.fulfill({ json: photos });
+  });
+  await context.route("**/api/v1/wells/registry/well-1/photos/*", (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    const id = new URL(route.request().url()).pathname.split("/").at(-1)!;
+    deletes.push(id);
+    photos = photos.filter((item) => item.id !== id);
+    return route.fulfill({ status: 204 });
+  });
+  await signIn(page, false);
+  await page.getByRole("button", { name: "Pozos", exact: true }).click();
+
+  await openWell(page, "Los Loros");
+  const folderLink = page.getByRole("link", { name: "Carpeta de información", exact: true });
+  await expect(folderLink).toHaveAttribute("href", folder);
+  await expect(folderLink).toHaveAttribute("target", "_blank");
+  const carousel = page.locator(".well-photos");
+  await expect(carousel.locator(".well-photo-counter")).toHaveText("1 / 3");
+  await expect(carousel.locator(".well-photo-caption strong")).toHaveText("Vista general");
+  await expect(carousel.locator(".well-photo-frame img")).toHaveCount(1);
+  await carousel.getByRole("button", { name: "Foto anterior" }).click();
+  await expect(carousel.locator(".well-photo-counter")).toHaveText("3 / 3");
+  await expect(carousel.locator(".well-photo-caption strong")).toHaveText("Caudalímetro instalado");
+  await carousel.getByRole("button", { name: "Foto siguiente" }).click();
+  await carousel.getByRole("button", { name: "Foto siguiente" }).click();
+  await expect(carousel.locator(".well-photo-caption strong")).toHaveText("Caseta y tablero");
+
+  await carousel.getByRole("button", { name: "Eliminar esta foto" }).click();
+  const dialog = page.getByRole("dialog", { name: "¿Eliminar esta foto?" });
+  await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
+  expect(deletes).toEqual([]);
+  await carousel.getByRole("button", { name: "Eliminar esta foto" }).click();
+  await dialog.getByRole("button", { name: "Eliminar foto", exact: true }).click();
+  await expect(carousel.locator(".well-photo-counter")).toHaveText(/ \/ 2$/);
+  expect(deletes).toEqual(["p2"]);
+
+  await carousel.locator('input[type="file"]').setInputFiles({ name: "Boca del pozo.png", mimeType: "image/png", buffer: Buffer.from("\x89PNG\r\n\x1a\nfake", "latin1") });
+  await expect(carousel.getByText("Se subió 1 foto.", { exact: true })).toBeVisible();
+  await expect(carousel.locator(".well-photo-counter")).toHaveText("3 / 3");
+  await expect(carousel.locator(".well-photo-caption strong")).toHaveText("Boca del pozo");
+  expect(uploads).toHaveLength(1);
+  expect(uploads[0]).toContain('filename="Boca del pozo.png"');
+  await carousel.locator('input[type="file"]').setInputFiles({ name: "animacion.gif", mimeType: "image/gif", buffer: Buffer.from("GIF89a") });
+  await expect(carousel.getByRole("alert")).toContainText("animacion.gif: solo se aceptan fotos JPG, PNG o WebP.");
+  expect(uploads).toHaveLength(1);
+
+  // Without write access or a link: photos can only be seen, and there is no folder button.
+  await openWell(page, "Toledo");
+  await expect(page.getByText("Este pozo aún no tiene fotos", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Subir fotos" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Carpeta de información" })).toHaveCount(0);
+});
+
 test("clearing the work code of a well with telemetry asks for confirmation", async ({ page, context }) => {
   await mockServices(context, () => false);
   await context.route("**/api/v1/wells/admin/me", (route) => route.fulfill({ json: { canViewWells: true, canAddMeasurements: true, canCreateWells: true, canManageWells: true, canManageCas: false } }));

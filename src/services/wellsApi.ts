@@ -1,5 +1,5 @@
 import { toApiMeasurement } from "./wellMeasurementApiPayload";
-import { apiFetch, OfflineDataUnavailableError } from "../offline/apiFetch";
+import { apiFetch, OfflineDataUnavailableError, type ApiFetchInit } from "../offline/apiFetch";
 import { isReadOnly } from "../offline/state";
 import type { LinePoint } from "../components/SimpleLineChart";
 import type { WellMapPoint, WellMeasurementVariable } from "../data/mockupData";
@@ -131,9 +131,12 @@ export type WellRegistryEntry = {
   waterRights?: WaterRight[] | null;
   updatedAt: string;
   wellDepth?: string | number | null;
+  /** Folder outside the platform (Google Drive or similar); Drive decides who can open it. */
+  externalFolderUrl?: string | null;
 };
 
 export type CreateWellRegistryEntryPayload = {
+  externalFolderUrl?: string | null;
   titularName?: string | null;
   titularRut?: string | null;
   aquiferSector?: string | null;
@@ -347,6 +350,55 @@ export const updateWellRegistryEntry = async (
   });
   await invalidateWells(idToken);
   return response.json() as Promise<WellRegistryEntry>;
+};
+
+export type WellPhoto = {
+  id: string;
+  wellId: string;
+  /** Original file name without its extension. */
+  title: string;
+  originalFilename: string;
+  contentType: string;
+  /** Signed link, valid for a few hours. */
+  url: string;
+  createdAt: string;
+};
+
+export const fetchWellPhotos = async (
+  idToken: string | null,
+  wellId: string,
+): Promise<WellPhoto[]> => {
+  const response = await requestWells(`registry/${encodeURIComponent(wellId)}/photos`, idToken);
+  return response.json() as Promise<WellPhoto[]>;
+};
+
+/** One file per request keeps each upload well under the API's request limit. */
+export const uploadWellPhoto = async (
+  idToken: string | null,
+  wellId: string,
+  file: File,
+): Promise<WellPhoto> => {
+  const body = new FormData();
+  body.append("file", file, file.name);
+  const response = await requestWells(`registry/${encodeURIComponent(wellId)}/photos`, idToken, {
+    body,
+    method: "POST",
+    // Field connections can be slow: a 10 MB photo needs more than the default 15 s.
+    timeoutMs: 120_000,
+  });
+  return response.json() as Promise<WellPhoto>;
+};
+
+export const deleteWellPhoto = async (
+  idToken: string | null,
+  wellId: string,
+  photoId: string,
+): Promise<void> => {
+  await requestWells(
+    `registry/${encodeURIComponent(wellId)}/photos/${encodeURIComponent(photoId)}`,
+    idToken,
+    { method: "DELETE" },
+  );
 };
 
 export const deleteWellRegistryEntry = async (
@@ -593,7 +645,7 @@ const invalidateWells = (idToken: string | null) =>
 const requestWells = async (
   path: string,
   idToken: string | null,
-  init?: RequestInit,
+  init?: ApiFetchInit,
 ): Promise<Response> => {
   if (!apiBaseUrl) {
     throw new Error("Missing VITE_API_BASE_URL");
@@ -601,7 +653,8 @@ const requestWells = async (
 
   const headers = new Headers(init?.headers);
   headers.set("Authorization", `Bearer ${idToken}`);
-  if (init?.body) {
+  // JSON bodies are strings; a FormData upload sets its own multipart boundary.
+  if (typeof init?.body === "string") {
     headers.set("Content-Type", "application/json");
   }
 

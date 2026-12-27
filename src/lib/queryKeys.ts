@@ -58,6 +58,8 @@ export const queryKeys = {
       ["wells", scope(token), mine ? "registry-mine" : "registry"] as const,
     measurementRecorders: (token: string | null) =>
       ["wells", scope(token), "measurement-recorders"] as const,
+    photos: (token: string | null, wellId: string) =>
+      ["wells", scope(token), "photos", wellId] as const,
     writable: (token: string | null) =>
       ["wells", scope(token), "writable"] as const,
     writers: (token: string | null, wellId: string) =>
