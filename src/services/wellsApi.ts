@@ -355,13 +355,15 @@ export const updateWellRegistryEntry = async (
 export type WellPhoto = {
   id: string;
   wellId: string;
-  /** Original file name without its extension. */
-  title: string;
+  /** Written by users; null when the photo has none. */
+  description?: string | null;
   originalFilename: string;
   contentType: string;
   /** Signed link, valid for a few hours. */
   url: string;
   createdAt: string;
+  /** Display name of who uploaded it, when known. */
+  createdByName?: string | null;
 };
 
 export const fetchWellPhotos = async (
@@ -389,17 +391,17 @@ export const uploadWellPhoto = async (
   return response.json() as Promise<WellPhoto>;
 };
 
-/** Changes only the title shown; the image and the photo order stay the same. */
-export const renameWellPhoto = async (
+/** Sets the photo's description; null removes it. The image and the photo order stay the same. */
+export const updateWellPhotoDescription = async (
   idToken: string | null,
   wellId: string,
   photoId: string,
-  title: string,
+  description: string | null,
 ): Promise<WellPhoto> => {
   const response = await requestWells(
     `registry/${encodeURIComponent(wellId)}/photos/${encodeURIComponent(photoId)}`,
     idToken,
-    { body: JSON.stringify({ title }), method: "PATCH" },
+    { body: JSON.stringify({ description }), method: "PATCH" },
   );
   return response.json() as Promise<WellPhoto>;
 };

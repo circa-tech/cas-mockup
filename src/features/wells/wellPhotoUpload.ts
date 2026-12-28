@@ -24,18 +24,38 @@ export function wellPhotoUploadProblem(file: Pick<File, "name" | "size" | "type"
 }
 
 /** Same limit as the API. */
-export const wellPhotoTitleMaxLength = 200;
+export const wellPhotoDescriptionMaxLength = 1000;
 
-/** The title as the API will store it (spaces collapsed), or null when empty. */
-export const normalizeWellPhotoTitle = (title: string) => title.split(/\s+/).filter(Boolean).join(" ") || null;
+/** The description as the API will store it (trimmed), or null when empty. */
+export const normalizeWellPhotoDescription = (description: string) => description.trim() || null;
 
-/** Why a title cannot be saved, or null. */
-export function wellPhotoTitleProblem(title: string): string | null {
-  const normalized = normalizeWellPhotoTitle(title);
-  if (!normalized) return "Escribe un título para la foto.";
-  if (normalized.length > wellPhotoTitleMaxLength) return `El título puede tener hasta ${wellPhotoTitleMaxLength} caracteres.`;
-  if (/[\\/]/.test(normalized)) return "El título no puede tener / ni \\.";
+/** Why a description cannot be saved, or null. An empty one removes the description. */
+export function wellPhotoDescriptionProblem(description: string): string | null {
+  const length = normalizeWellPhotoDescription(description)?.length ?? 0;
+  if (length > wellPhotoDescriptionMaxLength) {
+    return `La descripción puede tener hasta ${wellPhotoDescriptionMaxLength.toLocaleString("es-CL")} caracteres.`;
+  }
   return null;
+}
+
+/** "12 dic 2026 · Juana Pérez": when and by whom a photo was uploaded. */
+export function wellPhotoUploadedLabel(createdAt: string, createdByName?: string | null): string {
+  const date = new Date(createdAt);
+  const parts = Number.isNaN(date.getTime())
+    ? []
+    : [
+        new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "short", year: "numeric", timeZone: "America/Santiago" })
+          .format(date)
+          .replace(/\./g, "")
+          .replace(/-/g, " "),
+      ];
+  if (createdByName?.trim()) parts.push(createdByName.trim());
+  return parts.join(" · ");
+}
+
+/** Text for screen readers: the description, or the photo's place in the well's photos. */
+export function wellPhotoAltText(description: string | null | undefined, position: number, count: number, wellName: string): string {
+  return description?.trim() || `Foto ${position + 1} de ${count} del pozo ${wellName}`;
 }
 
 /** Index after moving by step, wrapping around at both ends. */

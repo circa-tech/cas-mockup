@@ -1,22 +1,54 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, ImageOff, ImagePlus, Pencil, Trash2 } from "lucide-react";
-import { type ChangeEvent, type FormEvent, type KeyboardEvent, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, ImageOff, ImagePlus, Maximize2, Pencil, Plus, Trash2 } from "lucide-react";
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { toRemoteErrorMessage } from "../../app/remoteError";
 import { useConfirmationDialog } from "../../components/useConfirmationDialog";
 import { queryKeys } from "../../lib/queryKeys";
 import { OfflineDataUnavailableError } from "../../offline/apiFetch";
 import { ApiRequestError } from "../../services/apiError";
-import { deleteWellPhoto, fetchWellPhotos, renameWellPhoto, uploadWellPhoto } from "../../services/wellsApi";
+import { deleteWellPhoto, fetchWellPhotos, updateWellPhotoDescription, uploadWellPhoto } from "../../services/wellsApi";
+import { WellPhotoViewer } from "./WellPhotoViewer";
 import {
   cyclePhotoIndex,
-  normalizeWellPhotoTitle,
+  normalizeWellPhotoDescription,
   wellPhotoAccept,
-  wellPhotoTitleMaxLength,
-  wellPhotoTitleProblem,
+  wellPhotoAltText,
+  wellPhotoDescriptionMaxLength,
+  wellPhotoDescriptionProblem,
+  wellPhotoUploadedLabel,
   wellPhotoUploadProblem,
 } from "./wellPhotoUpload";
 
 type Notice = { tone: "status" | "error"; text: string };
+
+/** A description cut to a few lines, with "Ver más" when it does not fit. */
+function PhotoDescription({ text }: { text: string }) {
+  const paragraph = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  useLayoutEffect(() => {
+    setExpanded(false);
+  }, [text]);
+  useLayoutEffect(() => {
+    const element = paragraph.current;
+    if (!element || expanded) return;
+    const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    return () => observer?.disconnect();
+  }, [text, expanded]);
+  return (
+    <div className="well-photo-description-block">
+      <p ref={paragraph} className={`well-photo-description${expanded ? "" : " is-clamped"}`}>{text}</p>
+      {(overflows || expanded) && (
+        <button type="button" className="well-photo-link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Ver menos" : "Ver más"}
+        </button>
+      )}
+    </div>
+  );
+}
 
 const uploadErrorMessage = (name: string, error: unknown) => {
   if (error instanceof ApiRequestError && error.status === 413) return `${name}: supera el tamaño máximo por foto.`;
@@ -42,8 +74,9 @@ export function WellPhotos({
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-  /** Title being edited for one photo; navigating away discards it. */
-  const [titleDraft, setTitleDraft] = useState<{ photoId: string; value: string; problem: string | null } | null>(null);
+  /** Description being edited for one photo; navigating away discards it. */
+  const [draft, setDraft] = useState<{ photoId: string; value: string; problem: string | null } | null>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
   const queryKey = queryKeys.wells.photos(authIdToken, wellId);
   const photosQuery = useQuery({
     queryKey,
@@ -59,35 +92,39 @@ export function WellPhotos({
   const position = current ? photos.indexOf(current) : 0;
 
   const move = (step: number) => {
-    setTitleDraft(null);
+    setDraft(null);
     setIndex(cyclePhotoIndex(position, step, photos.length));
   };
-  const editing = current && titleDraft?.photoId === current.id ? titleDraft : null;
+  const editing = current && draft?.photoId === current.id ? draft : null;
+  const description = current?.description?.trim() || null;
 
-  const saveTitle = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const saveDescription = async (event?: FormEvent<HTMLFormElement>) => {
+    event?.preventDefault();
     if (!current || !editing) return;
-    const problem = wellPhotoTitleProblem(editing.value);
+    const problem = wellPhotoDescriptionProblem(editing.value);
     if (problem) {
-      setTitleDraft({ ...editing, problem });
+      setDraft({ ...editing, problem });
       return;
     }
-    const title = normalizeWellPhotoTitle(editing.value)!;
-    if (title === current.title) {
-      setTitleDraft(null);
+    const next = normalizeWellPhotoDescription(editing.value);
+    if (next === description) {
+      setDraft(null);
       return;
     }
     setBusy(true);
     try {
-      const renamed = await renameWellPhoto(authIdToken, wellId, current.id, title);
-      queryClient.setQueryData(queryKey, photos.map((photo) => (photo.id === renamed.id ? renamed : photo)));
-      setTitleDraft(null);
-      setNotice({ tone: "status", text: `Título actualizado a «${renamed.title}».` });
+      const updated = await updateWellPhotoDescription(authIdToken, wellId, current.id, next);
+      queryClient.setQueryData(queryKey, photos.map((photo) => (photo.id === updated.id ? updated : photo)));
+      setDraft(null);
+      setNotice({ tone: "status", text: next ? "Descripción guardada." : "Descripción eliminada." });
     } catch (error) {
-      setTitleDraft({ ...editing, problem: toRemoteErrorMessage(error, "No se pudo cambiar el título.") });
+      setDraft({ ...editing, problem: toRemoteErrorMessage(error, "No se pudo guardar la descripción.") });
     } finally {
       setBusy(false);
     }
+  };
+  const startEditing = () => {
+    if (current) setDraft({ photoId: current.id, value: description ?? "", problem: null });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "ArrowLeft") move(-1);
@@ -134,7 +171,7 @@ export function WellPhotos({
     if (!current) return;
     const confirmed = await confirm({
       title: "¿Eliminar esta foto?",
-      description: `Se eliminará la foto «${current.title}» de ${wellName}. No se puede deshacer.`,
+      description: `Se eliminará la foto ${position + 1} de ${photos.length} de ${wellName}. No se puede deshacer.`,
       confirmLabel: "Eliminar foto",
       destructive: true,
     });
@@ -143,7 +180,7 @@ export function WellPhotos({
     try {
       await deleteWellPhoto(authIdToken, wellId, current.id);
       await queryClient.invalidateQueries({ queryKey });
-      setNotice({ tone: "status", text: `Se eliminó la foto «${current.title}».` });
+      setNotice({ tone: "status", text: "Se eliminó la foto." });
     } catch (error) {
       setNotice({ tone: "error", text: toRemoteErrorMessage(error, "No se pudo eliminar la foto.") });
     } finally {
@@ -194,7 +231,15 @@ export function WellPhotos({
           tabIndex={photos.length > 1 ? 0 : undefined}
           onKeyDown={photos.length > 1 ? onKeyDown : undefined}
         >
-          <img key={current.id} src={current.url} alt={current.title} />
+          <img
+            key={current.id}
+            src={current.url}
+            alt={wellPhotoAltText(description, position, photos.length, wellName)}
+            onClick={() => setViewerOpen(true)}
+          />
+          <button type="button" className="well-photo-expand" aria-label="Ver foto en grande" title="Ver en grande" onClick={() => setViewerOpen(true)}>
+            <Maximize2 size={18} aria-hidden="true" />
+          </button>
           {photos.length > 1 && (
             <>
               <button type="button" className="well-photo-nav is-prev" aria-label="Foto anterior" onClick={() => move(-1)}>
@@ -210,39 +255,67 @@ export function WellPhotos({
           )}
         </div>
         {editing ? (
-          <form className="well-photo-title-form" onSubmit={(event) => void saveTitle(event)} noValidate>
-            <input
-              aria-label="Título de la foto"
+          <form className="well-photo-description-form" onSubmit={(event) => void saveDescription(event)} noValidate>
+            <textarea
+              aria-label="Descripción de la foto"
               aria-invalid={editing.problem ? true : undefined}
-              aria-describedby={editing.problem ? "well-photo-title-problem" : undefined}
+              aria-describedby={`well-photo-description-count${editing.problem ? " well-photo-description-problem" : ""}`}
               autoFocus
-              maxLength={wellPhotoTitleMaxLength}
+              rows={4}
+              maxLength={wellPhotoDescriptionMaxLength + 100}
+              placeholder="Qué muestra la foto, estado observado, etc."
               value={editing.value}
               disabled={busy}
-              onChange={(event) => setTitleDraft({ ...editing, value: event.target.value, problem: null })}
+              onChange={(event) => setDraft({ ...editing, value: event.target.value, problem: null })}
               onKeyDown={(event) => {
-                if (event.key === "Escape") setTitleDraft(null);
+                if (event.key === "Escape") setDraft(null);
+                else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault();
+                  void saveDescription();
+                }
               }}
             />
-            <button type="submit" className="well-action is-compact is-primary" disabled={busy}>Guardar</button>
-            <button type="button" className="well-action is-compact" disabled={busy} onClick={() => setTitleDraft(null)}>Cancelar</button>
-            {editing.problem && <p id="well-photo-title-problem" className="well-photo-notice is-error" role="alert">{editing.problem}</p>}
+            <div className="well-photo-description-form-footer">
+              <span
+                id="well-photo-description-count"
+                className={`well-photo-count${editing.value.trim().length > wellPhotoDescriptionMaxLength ? " is-error" : ""}`}
+              >
+                {editing.value.trim().length.toLocaleString("es-CL")} / {wellPhotoDescriptionMaxLength.toLocaleString("es-CL")}
+              </span>
+              <button type="button" className="well-action is-compact" disabled={busy} onClick={() => setDraft(null)}>Cancelar</button>
+              <button type="submit" className="well-action is-compact is-primary" disabled={busy}>Guardar</button>
+            </div>
+            {editing.problem && <p id="well-photo-description-problem" className="well-photo-notice is-error" role="alert">{editing.problem}</p>}
           </form>
         ) : (
           <div className="well-photo-caption">
-            <strong title={current.title}>{current.title}</strong>
+            <div className="well-photo-caption-text">
+              {description ? (
+                <PhotoDescription text={description} />
+              ) : (
+                canManage && (
+                  <button type="button" className="well-photo-link" disabled={busy} onClick={startEditing}>
+                    <Plus size={14} aria-hidden="true" />
+                    Agregar descripción
+                  </button>
+                )
+              )}
+              <p className="well-photo-uploaded">{wellPhotoUploadedLabel(current.createdAt, current.createdByName)}</p>
+            </div>
             {canManage && (
               <div className="well-photo-actions">
-                <button
-                  type="button"
-                  className="well-action is-compact"
-                  aria-label="Cambiar título de la foto"
-                  title="Cambiar título"
-                  disabled={busy}
-                  onClick={() => setTitleDraft({ photoId: current.id, value: current.title, problem: null })}
-                >
-                  <Pencil size={16} aria-hidden="true" />
-                </button>
+                {description && (
+                  <button
+                    type="button"
+                    className="well-action is-compact"
+                    aria-label="Editar descripción de la foto"
+                    title="Editar descripción"
+                    disabled={busy}
+                    onClick={startEditing}
+                  >
+                    <Pencil size={16} aria-hidden="true" />
+                  </button>
+                )}
                 {uploadButton}
                 <button
                   type="button"
@@ -257,6 +330,15 @@ export function WellPhotos({
               </div>
             )}
           </div>
+        )}
+        {viewerOpen && (
+          <WellPhotoViewer
+            photos={photos}
+            position={position}
+            wellName={wellName}
+            onMove={move}
+            onClose={() => setViewerOpen(false)}
+          />
         )}
       </>
     );
