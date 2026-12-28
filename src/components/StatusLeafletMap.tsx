@@ -29,6 +29,8 @@ export type StatusLeafletPoint = {
 
 type StatusLeafletMapProps = {
   className?: string;
+  /** Frame every point, again whenever the set of points changes. */
+  fitToPoints?: boolean;
   initialCenter?: L.LatLngTuple;
   initialZoom?: number;
   points: StatusLeafletPoint[];
@@ -137,8 +139,25 @@ function FocusSelectedPoint({
   return null;
 }
 
+function FitPoints({ points }: { points: StatusLeafletPoint[] }) {
+  const map = useMap();
+  const key = points.map((point) => `${point.id}:${point.lat}:${point.lng}`).join("|");
+
+  useEffect(() => {
+    if (points.length === 0) return;
+    map.fitBounds(
+      L.latLngBounds(points.map((point) => L.latLng(point.lat, point.lng))),
+      { padding: [36, 36], maxZoom: 15 },
+    );
+    // `key` captures every change that matters in `points`.
+  }, [key, map]);
+
+  return null;
+}
+
 export function StatusLeafletMap({
   className,
+  fitToPoints = false,
   initialCenter,
   initialZoom,
   onSelect,
@@ -160,6 +179,7 @@ export function StatusLeafletMap({
       zoomControl
     >
       <ModifierWheelZoom />
+      {fitToPoints && <FitPoints points={points} />}
       <FocusSelectedPoint
         fallbackCenter={initialCenter}
         fallbackZoom={initialZoom}

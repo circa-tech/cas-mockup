@@ -34,6 +34,7 @@ export function WellMeasurementIngestPanel({
   excelStatus,
   entries,
   form,
+  initialUploadWellId = "",
   individualStatus,
   message,
   onChange,
@@ -50,6 +51,7 @@ export function WellMeasurementIngestPanel({
   excelStatus: RemoteLoadStatus;
   entries: WellRegistryEntry[];
   form: WellMeasurementFormState;
+  initialUploadWellId?: string;
   individualStatus: RemoteLoadStatus;
   message: string | null;
   onChange: (next: Partial<WellMeasurementFormState>) => void;
@@ -65,7 +67,7 @@ export function WellMeasurementIngestPanel({
   const isMeasurementOperationLoading =
     individualStatus === "loading" || excelStatus === "loading";
   const [selectedExcelFile, setSelectedExcelFile] = useState<File | null>(null);
-  const [uploadWellId, setUploadWellId] = useState("");
+  const [uploadWellId, setUploadWellId] = useState(initialUploadWellId);
   const [templateError, setTemplateError] = useState<string | null>(null);
   const [downloadingValidation, setDownloadingValidation] = useState(false);
   const [validationDownloadError, setValidationDownloadError] = useState<string | null>(null);

@@ -26,6 +26,7 @@ const registryFields: Record<string, string> = {
   locationReference: "Referencia ubicación",
   name: "Nombre",
   observations: "Observaciones",
+  externalFolderUrl: "Carpeta de información",
   ownerContacts: "Contacto del titular",
   provider: "Proveedor de telemetría",
   pumpDepth: "Profundidad de la bomba",

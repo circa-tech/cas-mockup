@@ -24,6 +24,7 @@ export function WellRegistryAdminPanel({
   canManageWells,
   entries,
   form,
+  initialEditingWellId = null,
   message,
   onChange,
   onDeleteWell,
@@ -38,6 +39,7 @@ export function WellRegistryAdminPanel({
   canManageWells: boolean;
   entries: WellRegistryEntry[];
   form: WellRegistryFormState;
+  initialEditingWellId?: string | null;
   message: string | null;
   onChange: (next: Partial<WellRegistryFormState>) => void;
   onDeleteWell: (wellId: string) => Promise<void>;
@@ -118,6 +120,7 @@ export function WellRegistryAdminPanel({
           canManageWells={canManageWells}
           entries={entries}
           form={form}
+          initialEditingWellId={initialEditingWellId}
           message={message}
           onChange={onChange}
           onDeleteWell={onDeleteWell}

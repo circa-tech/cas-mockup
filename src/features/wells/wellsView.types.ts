@@ -7,6 +7,7 @@ export type WellRegistryFormState = {
   centroControlRut: string;
   codigoObra: string;
   datum: string;
+  externalFolderUrl: string;
   fieldContactEmail: string;
   fieldContactPhone: string;
   fieldContactRepresentative: string;

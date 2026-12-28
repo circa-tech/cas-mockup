@@ -37,7 +37,10 @@ function savedResponse(entry: SavedResponse) {
 
 const inFlight = new Map<string, Promise<Response>>();
 
-export async function apiFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
+/** timeoutMs replaces the default 15 s limit, e.g. for photo uploads. */
+export type ApiFetchInit = RequestInit & { timeoutMs?: number };
+
+export async function apiFetch(input: string | URL, init: ApiFetchInit = {}): Promise<Response> {
   const url = canonicalUrl(input);
   const method = (init.method ?? "GET").toUpperCase();
   const current = getOfflineState();
@@ -71,7 +74,7 @@ function assertCurrent(generation: number, signal?: AbortSignal | null) {
 
 export async function fetchLiveResponse(
   url: string,
-  init: RequestInit = {},
+  { timeoutMs = 15_000, ...init }: ApiFetchInit = {},
   manualCopy = false,
 ): Promise<Response> {
   const { generation, online, scope, session } = getOfflineState();
@@ -83,7 +86,7 @@ export async function fetchLiveResponse(
   }
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${session.idToken}`);
-  const timeout = AbortSignal.timeout(15_000);
+  const timeout = AbortSignal.timeout(timeoutMs);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   const response = await fetch(url, { ...init, headers, cache: "no-store", signal });
   assertCurrent(generation, init.signal);

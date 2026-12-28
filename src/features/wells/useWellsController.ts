@@ -99,6 +99,7 @@ const emptyWellRegistryForm = (): WellRegistryFormState => ({
   lng: "",
   name: "",
   observations: "",
+  externalFolderUrl: "",
   titularName: "",
   titularRut: "",
   ownerContacts: [emptyOwnerContact()],
@@ -257,6 +258,7 @@ const buildWellRegistryPayload = (
       telemetryEnabled:
         form.telemetryEnabled === "" ? null : form.telemetryEnabled === "true",
       observations: form.observations || null,
+      externalFolderUrl: form.externalFolderUrl.trim() || null,
       huso: form.huso || null,
       datum: form.datum || null,
       locationReference: form.locationReference || null,
