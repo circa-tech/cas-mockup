@@ -1,7 +1,7 @@
 import type { LineChartBrushRange } from "../../components/lineChartData";
 import { chartExportFilename, createChartWorkbook, plottedWellRows } from "./wellChartExport";
 import { downloadWorkbook } from "../../utils/workbook";
-import { ArrowLeft, ClipboardPlus, Download, Pencil, Settings2 } from "lucide-react";
+import { ArrowLeft, ClipboardPlus, Download, FolderOpen, Pencil, Settings2 } from "lucide-react";
 import { type Dispatch, type ReactNode, type SetStateAction, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Panel } from "../../components/Panel";
@@ -22,6 +22,7 @@ import type { RemoteLoadStatus } from "../../types/remote";
 import { chileTimeZone, dateInChile, toZonedDateTimeIso, formatRelativeAge } from "../../utils/date";
 import { freshnessClassMap } from "../../utils/freshness";
 import { WellDataDialog } from "./WellDataDialog";
+import { WellPhotos } from "./WellPhotos";
 import { shortStatusLabel } from "./WellsSelectionScreen";
 
 type WellDetailScreenProps = {
@@ -31,6 +32,8 @@ type WellDetailScreenProps = {
   onChartPreferencesChange: Dispatch<SetStateAction<WellChartPreferences>>;
   canAddMeasurement: boolean;
   canEditWell: boolean;
+  /** Administrators and the well's measurement writers upload and delete photos. */
+  canManagePhotos: boolean;
   entry: WellRegistryEntry | undefined;
   isLoggedIn: boolean;
   notice?: ReactNode;
@@ -404,6 +407,7 @@ export function WellDetailScreen({
   onChartPreferencesChange,
   canAddMeasurement,
   canEditWell,
+  canManagePhotos,
   entry,
   isLoggedIn,
   notice,
@@ -536,6 +540,10 @@ export function WellDetailScreen({
     ["Totalizador", totalizer, (value) => `${formatOptionalNumber(value, 0)} m³`],
   ];
   const titular = entry?.titularName?.trim() || null;
+  // Only web links open as the information folder; the API validates them too.
+  const folderUrl = /^https?:\/\//i.test(entry?.externalFolderUrl?.trim() ?? "")
+    ? entry!.externalFolderUrl!.trim()
+    : null;
   const codigoObra = entry?.codigoObra?.trim() || null;
 
   if (chartBrush && chartBrush.scope !== brushScope) setChartBrush(null);
@@ -574,8 +582,14 @@ export function WellDetailScreen({
               {[titular ?? "Sin titular", subsector, `último dato ${formatRelativeAge(well.lastUpdate, now).toLocaleLowerCase("es-CL")}`].join(" · ")}
             </p>
           </div>
-          {(canEditWell || canAddMeasurement || onManageWells) && (
+          {(folderUrl || canEditWell || canAddMeasurement || onManageWells) && (
             <div className="well-page-actions">
+              {folderUrl && (
+                <a className="well-action" href={folderUrl} target="_blank" rel="noopener noreferrer">
+                  <FolderOpen size={16} aria-hidden="true" />
+                  Carpeta de información
+                </a>
+              )}
               {onManageWells && (
                 <button type="button" className="well-action" onClick={onManageWells}>
                   <Settings2 size={16} aria-hidden="true" />
@@ -601,55 +615,67 @@ export function WellDetailScreen({
       {notice}
 
       <section className="panel well-record" aria-label={`Ficha de ${well.name}`}>
-        <div className="detail-kpi-grid well-record-current" aria-label="Datos actuales">
-          {currentReadings.map(([label, reading, format]) => (
-            <article className="detail-kpi" key={label}>
-              <span>{label}</span>
-              <strong>{reading ? format(reading.value) : "Sin registros"}</strong>
-              {reading && <time dateTime={reading.measuredAt}>{formatReadingDate(reading.measuredAt)}</time>}
-            </article>
-          ))}
-        </div>
-        <div className="well-record-body">
-          <section className="well-record-section" aria-labelledby="well-record-features">
-            <h3 id="well-record-features">Características</h3>
-            <dl className="well-record-list">
-              <div><dt>Titular</dt><dd className={titular ? "" : "is-missing"}>{titular ?? "Sin dato"}</dd></div>
-              <div><dt>Código de obra</dt><dd className={codigoObra ? "" : "is-missing"}>{codigoObra ?? "Sin dato"}</dd></div>
-              <div>
-                <dt>Profundidad de bomba</dt>
-                <dd className={hasMetadataValue(entry?.pumpDepth) ? "" : "is-missing"}>{formatOptionalMeters(entry?.pumpDepth)}</dd>
-              </div>
-              <div><dt>Subsector</dt><dd>{subsector}</dd></div>
-            </dl>
-          </section>
-          <section className="well-record-section well-record-location" aria-labelledby="well-record-location">
-            <h3 id="well-record-location">Ubicación</h3>
-            <StatusLeafletMap
-              className="is-well-location"
-              initialCenter={[latitude, longitude]}
-              initialZoom={16}
-              points={[{
-                id: well.id,
-                name: well.name,
-                lat: latitude,
-                lng: longitude,
-                status: well.status,
-                sourceType: well.sourceType,
-                lastUpdate: well.lastUpdate,
-              }]}
-              selectedPointId={well.id}
-              selectedPointZoom={16}
+        <div className={entry ? "well-record-top has-photos" : "well-record-top"}>
+          {entry && (
+            <WellPhotos
+              authIdToken={authIdToken}
+              canManage={canManagePhotos}
+              wellId={entry.id}
+              wellName={well.name}
             />
-            <dl className="well-geographic-summary" aria-label="Coordenadas del pozo">
-              <div><dt>Latitud</dt><dd>{formatOptionalNumber(latitude, 5)}°</dd></div>
-              <div><dt>Longitud</dt><dd>{formatOptionalNumber(longitude, 5)}°</dd></div>
-              <div><dt>Este UTM</dt><dd>{formatOptionalMeters(utmEasting)}</dd></div>
-              <div><dt>Norte UTM</dt><dd>{formatOptionalMeters(utmNorthing)}</dd></div>
-              <div><dt>Huso</dt><dd>{utmZone || "Sin dato"}</dd></div>
-              <div><dt>Datum</dt><dd>{datum || "Sin dato"}</dd></div>
-            </dl>
-          </section>
+          )}
+          <div className="well-record-main">
+            <div className="detail-kpi-grid well-record-current" aria-label="Datos actuales">
+              {currentReadings.map(([label, reading, format]) => (
+                <article className="detail-kpi" key={label}>
+                  <span>{label}</span>
+                  <strong>{reading ? format(reading.value) : "Sin registros"}</strong>
+                  {reading && <time dateTime={reading.measuredAt}>{formatReadingDate(reading.measuredAt)}</time>}
+                </article>
+              ))}
+            </div>
+            <div className="well-record-body">
+              <section className="well-record-section" aria-labelledby="well-record-features">
+                <h3 id="well-record-features">Características</h3>
+                <dl className="well-record-list">
+                  <div><dt>Titular</dt><dd className={titular ? "" : "is-missing"}>{titular ?? "Sin dato"}</dd></div>
+                  <div><dt>Código de obra</dt><dd className={codigoObra ? "" : "is-missing"}>{codigoObra ?? "Sin dato"}</dd></div>
+                  <div>
+                    <dt>Profundidad de bomba</dt>
+                    <dd className={hasMetadataValue(entry?.pumpDepth) ? "" : "is-missing"}>{formatOptionalMeters(entry?.pumpDepth)}</dd>
+                  </div>
+                  <div><dt>Subsector</dt><dd>{subsector}</dd></div>
+                </dl>
+              </section>
+              <section className="well-record-section well-record-location" aria-labelledby="well-record-location">
+                <h3 id="well-record-location">Ubicación</h3>
+                <StatusLeafletMap
+                  className="is-well-location"
+                  initialCenter={[latitude, longitude]}
+                  initialZoom={16}
+                  points={[{
+                    id: well.id,
+                    name: well.name,
+                    lat: latitude,
+                    lng: longitude,
+                    status: well.status,
+                    sourceType: well.sourceType,
+                    lastUpdate: well.lastUpdate,
+                  }]}
+                  selectedPointId={well.id}
+                  selectedPointZoom={16}
+                />
+                <dl className="well-geographic-summary" aria-label="Coordenadas del pozo">
+                  <div><dt>Latitud</dt><dd>{formatOptionalNumber(latitude, 5)}°</dd></div>
+                  <div><dt>Longitud</dt><dd>{formatOptionalNumber(longitude, 5)}°</dd></div>
+                  <div><dt>Este UTM</dt><dd>{formatOptionalMeters(utmEasting)}</dd></div>
+                  <div><dt>Norte UTM</dt><dd>{formatOptionalMeters(utmNorthing)}</dd></div>
+                  <div><dt>Huso</dt><dd>{utmZone || "Sin dato"}</dd></div>
+                  <div><dt>Datum</dt><dd>{datum || "Sin dato"}</dd></div>
+                </dl>
+              </section>
+            </div>
+          </div>
         </div>
         {entry && (
           <div className="well-record-footer">

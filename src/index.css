@@ -5375,6 +5375,32 @@ body {
 .well-record-location .well-geographic-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; }
 .status-leaflet-map.is-well-location { height: 220px; }
 .well-record-footer { display: flex; justify-content: flex-end; padding: 10px 16px; border-top: 1px solid #edf1f5; background: #f7f9fb; }
+.well-record-top.has-photos { display: grid; grid-template-columns: minmax(280px, 0.9fr) minmax(0, 2.2fr); }
+.well-record-main { min-width: 0; }
+.well-photos { display: grid; align-content: start; gap: 10px; min-width: 0; padding: 16px; border-right: 1px solid #edf1f5; }
+.well-photo-frame { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 4 / 3; width: 100%; overflow: hidden; border-radius: 8px; background: #1a2736; }
+.well-photo-frame:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.well-photo-frame img { width: 100%; height: 100%; object-fit: contain; }
+.well-photo-frame.is-empty { flex-direction: column; gap: 12px; padding: 16px; border: 1px dashed #c9d3de; background: #fff; color: var(--muted); font-size: 14px; text-align: center; }
+.well-photo-frame.is-empty svg { color: #8a97a6; }
+.well-photo-nav { position: absolute; top: 50%; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-top: -22px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.92); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2); color: #1a2736; cursor: pointer; }
+.well-photo-nav:hover { background: #fff; }
+.well-photo-nav:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 4px var(--blue); }
+.well-photo-nav.is-prev { left: 10px; }
+.well-photo-nav.is-next { right: 10px; }
+.well-photo-counter { position: absolute; top: 10px; right: 10px; padding: 4px 10px; border-radius: 999px; background: rgba(15, 30, 45, 0.72); color: #fff; font-size: 12px; font-weight: 600; }
+.well-photo-caption { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.well-photo-caption strong { min-width: 0; overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.well-photo-actions { display: flex; flex: none; gap: 4px; }
+.well-action.is-compact { min-height: 36px; padding: 0 10px; font-size: 13px; }
+.well-action.is-danger { color: #a3283f; }
+.well-action:disabled { opacity: 0.6; cursor: progress; }
+.well-photo-notice { margin: 0; color: var(--muted); font-size: 13px; }
+.well-photo-title-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.well-photo-title-form input { flex: 1 1 160px; min-width: 0; min-height: 36px; padding: 0 10px; border: 1px solid #c9d3de; border-radius: 8px; font: inherit; font-size: 14px; }
+.well-photo-title-form input[aria-invalid] { border-color: #a3283f; }
+.well-photo-title-form .well-photo-notice { flex-basis: 100%; }
+.well-photo-notice.is-error { color: #a3283f; }
 
 .well-data-dialog { width: min(920px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); margin: auto; padding: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: 0 24px 80px rgba(15, 35, 65, .24); }
 .well-data-dialog[open] { display: flex; flex-direction: column; }
@@ -5393,7 +5419,9 @@ body {
 .well-data-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 12px 22px; border-top: 1px solid #edf1f5; background: #f7f9fb; }
 
 @media (max-width: 1180px) {
-  .well-selection-grid, .well-record-body { grid-template-columns: 1fr; }
+  .well-selection-grid, .well-record-body, .well-record-top.has-photos { grid-template-columns: 1fr; }
+  .well-photos { border-right: 0; border-bottom: 1px solid #edf1f5; }
+  .well-photo-frame:not(.is-empty) { max-height: 440px; }
   .well-record-section + .well-record-section { border-left: 0; border-top: 1px solid #edf1f5; }
   .well-selection-map .status-leaflet-map { height: 380px; }
   .well-list { max-height: none; }

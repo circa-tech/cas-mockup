@@ -266,6 +266,8 @@ export function WellsView({
         onChartPreferencesChange={setChartPreferences}
         canAddMeasurement={canAddMeasurements && writableIds.has(entryId)}
         canEditWell={canCreateWells && canManageWells && Boolean(detailItem.entry)}
+        // Same rule as the API: general admins, or whoever records measurements in this well.
+        canManagePhotos={canManageWells || (canAddMeasurements && writableIds.has(entryId))}
         entry={detailItem.entry}
         isLoggedIn={isLoggedIn}
         notice={connectionNotice}

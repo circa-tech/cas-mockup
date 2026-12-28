@@ -88,6 +88,7 @@ const entryToForm = (entry: WellRegistryEntry): WellRegistryFormState => ({
   lng: stringValue(entry.lng),
   name: entry.name,
   observations: entry.observations ?? "",
+  externalFolderUrl: entry.externalFolderUrl ?? "",
   titularName: entry.titularName ?? "",
   titularRut: entry.titularRut ?? "",
   ownerContacts:
@@ -725,6 +726,23 @@ export function WellRegistryEditor({
                   />
                 </label>
               </div>
+            </OptionalGroup>
+
+            <OptionalGroup title="Carpeta de información">
+              <label>
+                <span>Enlace a la carpeta (Google Drive u otro)</span>
+                <input
+                  type="url"
+                  inputMode="url"
+                  value={form.externalFolderUrl}
+                  placeholder="https://drive.google.com/drive/folders/…"
+                  onChange={(event) => onChange({ externalFolderUrl: event.target.value })}
+                />
+                <small>
+                  Con un enlace, la ficha muestra el botón “Carpeta de información”. Quién puede
+                  abrirla se define en Drive, no en la plataforma.
+                </small>
+              </label>
             </OptionalGroup>
 
             <OptionalGroup title="Observaciones">
