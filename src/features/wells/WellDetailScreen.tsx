@@ -1,5 +1,6 @@
 import type { LineChartBrushRange } from "../../components/lineChartData";
-import { chartExportFilename, createChartWorkbook, plottedWellRows } from "./wellChartExport";
+import { getSeriesDomain } from "./wellChartDomain";
+import { chartExportFilename, createChartWorkbook, plottedWellRows, type ChartAxis } from "./wellChartExport";
 import { downloadWorkbook } from "../../utils/workbook";
 import { ArrowLeft, ClipboardPlus, Download, FolderOpen, Pencil, Settings2 } from "lucide-react";
 import { type Dispatch, type ReactNode, type SetStateAction, useMemo, useState } from "react";
@@ -52,29 +53,46 @@ type LevelCondition = NonNullable<LinePoint["condition"]>;
 type MeasurementSource = "api" | "manual";
 type SelectableLevelCondition = LevelCondition;
 
-const chartVariables: { value: WellMeasurementVariable; label: string; unit: string }[] = [
-  { value: "waterTableDepth", label: "Nivel freático", unit: "m" },
-  { value: "flowRate", label: "Caudal", unit: "L/s" },
-  { value: "pressure", label: "Presión", unit: "" },
-  { value: "ph", label: "pH", unit: "" },
-  { value: "conductivity", label: "Conductividad", unit: "" },
-  { value: "totalizer", label: "Totalizador", unit: "" },
+type ChartVariable = {
+  value: WellMeasurementVariable;
+  label: string;
+  /** Lowercase name used inside sentences. */
+  name: string;
+  unit: string;
+  /** Level series take their colors from the condition, never from here. */
+  color: string;
+  /** The axis starts at 0 instead of fitting the data. */
+  zeroBased: boolean;
+};
+
+// Units of pressure, pH, conductivity and totalizer vary between wells, so they are not shown.
+const chartVariables: ChartVariable[] = [
+  { value: "waterTableDepth", label: "Nivel freático", name: "nivel freático", unit: "m", color: "#0072B2", zeroBased: true },
+  { value: "flowRate", label: "Caudal", name: "caudal", unit: "L/s", color: "#007A59", zeroBased: true },
+  { value: "pressure", label: "Presión", name: "presión", unit: "", color: "#8E44AD", zeroBased: false },
+  { value: "ph", label: "pH", name: "pH", unit: "", color: "#C2185B", zeroBased: false },
+  { value: "conductivity", label: "Conductividad", name: "conductividad", unit: "", color: "#8D6E00", zeroBased: false },
+  { value: "totalizer", label: "Totalizador", name: "totalizador", unit: "", color: "#00838F", zeroBased: false },
 ];
 
-const secondaryChartVariables = chartVariables.filter(
-  (variable) => variable.value !== "waterTableDepth",
-);
 const levelSeriesColors: Record<SelectableLevelCondition, string> = {
   static: "#0072B2",
   dynamic: "#B74700",
   unknown: "#4B5563",
 };
-const secondarySeriesColor = "#007A59";
+
+const axisLabel = (variable: ChartVariable) =>
+  `${variable.label}${variable.unit ? ` (${variable.unit})` : ""}`;
+const exportColumnLabel = (variable: ChartVariable) =>
+  variable.value === "waterTableDepth" ? "Nivel" : axisLabel(variable);
+const exportFileLabel = (variable: ChartVariable) =>
+  variable.value === "waterTableDepth" ? "Nivel" : variable.label;
 
 type ChartPeriod = "24h" | "7d" | "1m" | "3m" | "6m" | "1y" | "all";
 
 export type WellChartPreferences = {
   period: ChartPeriod;
+  primaryVariable: WellMeasurementVariable;
   secondaryVariable: WellMeasurementVariable | null;
   levelConditions: SelectableLevelCondition[];
   sources: MeasurementSource[];
@@ -82,7 +100,8 @@ export type WellChartPreferences = {
 
 export const defaultWellChartPreferences: WellChartPreferences = {
   period: "7d",
-  secondaryVariable: "flowRate",
+  primaryVariable: "waterTableDepth",
+  secondaryVariable: null,
   levelConditions: ["static", "dynamic", "unknown"],
   sources: ["api", "manual"],
 };
@@ -141,6 +160,7 @@ const toLevelChartSeries = (
   selectedConditions: SelectableLevelCondition[],
   selectedSources: MeasurementSource[],
   showDailyPoints: boolean,
+  axis: ChartAxis,
 ): LineSeries[] => {
   const levelBySource = well.measurementSeriesByVariable?.waterTableDepth;
   return ([
@@ -167,7 +187,7 @@ const toLevelChartSeries = (
             showDots: showDailyPoints,
             ...(strokeDasharray ? { strokeDasharray } : {}),
             unit: "m",
-            yAxisId: "primary" as const,
+            yAxisId: axis,
             connectNulls: true,
           }]
         : [];
@@ -177,8 +197,9 @@ const toLevelChartSeries = (
 
 const toVariableChartSeries = (
   well: WellMapPoint,
-  variable: (typeof secondaryChartVariables)[number],
+  variable: ChartVariable,
   selectedSources: MeasurementSource[],
+  axis: ChartAxis,
 ): LineSeries[] => {
   const sourceSeries = well.measurementSeriesByVariable?.[variable.value];
   return ([
@@ -188,24 +209,16 @@ const toVariableChartSeries = (
     ? [{
         label: `${variable.label} · ${label}`,
         source,
-        color: secondarySeriesColor,
-        strokeDasharray: "10 3 2 3",
+        color: variable.color,
+        // The secondary axis keeps the dash it always had; the primary one is solid.
+        ...(axis === "secondary" ? { strokeDasharray: "10 3 2 3" } : {}),
         points,
         markerShape: source === "manual" ? "square" : "circle",
         unit: variable.unit,
-        yAxisId: "secondary" as const,
+        yAxisId: axis,
         connectNulls: true,
       }]
     : []);
-};
-
-const getSeriesDomain = (series: LineSeries[]) => {
-  const values = series.flatMap((item) => item.points.map((point) => point.value));
-  if (values.length === 0) return [-0.1, 0.1] as const;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const padding = Math.max((max - min) * 0.05, Math.abs(max) * 0.01, 0.1);
-  return [min - padding, max + padding] as const;
 };
 
 const getPeriodStart = (now: Date, period: ChartPeriod): number | null => {
@@ -433,12 +446,18 @@ export function WellDetailScreen({
     }));
   const {
     period: selectedChartPeriod,
+    primaryVariable: selectedPrimaryVariable,
     secondaryVariable: selectedSecondaryVariable,
     levelConditions: selectedLevelConditions,
     sources: selectedMeasurementSources,
   } = chartPreferences;
   const setSelectedChartPeriod = preference("period");
   const setSelectedSecondaryVariable = preference("secondaryVariable");
+  const setSelectedPrimaryVariable = (value: WellMeasurementVariable) => onChartPreferencesChange((current) => ({
+    ...current,
+    primaryVariable: value,
+    secondaryVariable: current.secondaryVariable === value ? null : current.secondaryVariable,
+  }));
   const setSelectedLevelConditions = preference("levelConditions");
   const setSelectedMeasurementSources = preference("sources");
   const historyRange = getChartHistoryRange(now, selectedChartPeriod);
@@ -475,12 +494,17 @@ export function WellDetailScreen({
   const chartResolution = isLoggedIn
     ? historyQuery.data?.resolution ?? historyResolution
     : "native";
-  const secondaryVariable = secondaryChartVariables.find(
-    (variable) => variable.value === selectedSecondaryVariable,
+  const primaryVariable = chartVariables.find((variable) => variable.value === selectedPrimaryVariable)
+    ?? chartVariables[0];
+  const secondaryVariable = chartVariables.find(
+    (variable) => variable.value === selectedSecondaryVariable && variable.value !== primaryVariable.value,
   );
-  const secondaryAxisLabel = secondaryVariable
-    ? `${secondaryVariable.label}${secondaryVariable.unit ? ` (${secondaryVariable.unit})` : ""}`
-    : undefined;
+  const secondaryChartVariables = chartVariables.filter((variable) => variable.value !== primaryVariable.value);
+  const levelAxis: ChartAxis | undefined = primaryVariable.value === "waterTableDepth"
+    ? "primary"
+    : secondaryVariable?.value === "waterTableDepth" ? "secondary" : undefined;
+  const primaryAxisLabel = axisLabel(primaryVariable);
+  const secondaryAxisLabel = secondaryVariable ? axisLabel(secondaryVariable) : undefined;
 
   // A new data array makes the Recharts brush reset its drag state.
   // Keep these series stable when only the visible range changes.
@@ -492,29 +516,28 @@ export function WellDetailScreen({
         chartResolution,
       ),
     };
-    const primary = filterSeriesByPeriod(toLevelChartSeries(
-      chartWell,
-      selectedLevelConditions,
-      selectedMeasurementSources,
-      chartResolution === "daily",
-    ), selectedChartPeriod, now, chartResolution);
-    const secondary = secondaryVariable ? filterSeriesByPeriod(
-      toVariableChartSeries(chartWell, secondaryVariable, selectedMeasurementSources),
+    const toSeries = (variable: ChartVariable, axis: ChartAxis) => filterSeriesByPeriod(
+      variable.value === "waterTableDepth"
+        ? toLevelChartSeries(chartWell, selectedLevelConditions, selectedMeasurementSources,
+          chartResolution === "daily", axis)
+        : toVariableChartSeries(chartWell, variable, selectedMeasurementSources, axis),
       selectedChartPeriod, now, chartResolution,
-    ) : [];
-    const levelPoints = primary.flatMap((series) => series.points);
+    );
+    const primary = toSeries(primaryVariable, "primary");
+    const secondary = secondaryVariable ? toSeries(secondaryVariable, "secondary") : [];
+    const all = [...primary, ...secondary];
     return {
       primaryChartSeries: primary,
       secondaryChartSeries: secondary,
-      selectedChartSeries: levelPoints.length > 0 ? [...primary, ...secondary] : [],
+      selectedChartSeries: all.some((series) => series.points.length > 0) ? all : [],
     };
-  }, [chartResolution, historyQuery.data, isLoggedIn, now, secondaryVariable, selectedChartPeriod,
+  }, [chartResolution, historyQuery.data, isLoggedIn, now, primaryVariable, secondaryVariable, selectedChartPeriod,
     selectedLevelConditions, selectedMeasurementSources, well]);
 
   // A different selection or delivered history starts at full range.
   const brushScope = JSON.stringify([
     historyWellId, selectedChartPeriod, historyRange.start_date, historyRange.end_date,
-    selectedSecondaryVariable, selectedLevelConditions, selectedMeasurementSources,
+    primaryVariable.value, secondaryVariable?.value ?? null, selectedLevelConditions, selectedMeasurementSources,
     isLoggedIn ? historyQuery.dataUpdatedAt : well.measurementSeriesByVariable,
   ]);
 
@@ -548,12 +571,18 @@ export function WellDetailScreen({
 
   if (chartBrush && chartBrush.scope !== brushScope) setChartBrush(null);
   const brushRange = chartBrush?.scope === brushScope ? chartBrush.range : undefined;
-  const exportRows = plottedWellRows(primaryChartSeries, secondaryChartSeries, brushRange);
+  const exportRows = plottedWellRows(primaryChartSeries, secondaryChartSeries, brushRange, levelAxis);
   const chartLabelCount = new Set(
     selectedChartSeries.flatMap((item) => item.points.map((point) => point.label)),
   ).size;
-  const [minSeriesValue, maxSeriesValue] = getSeriesDomain(primaryChartSeries);
-  const [minSecondaryValue, maxSecondaryValue] = getSeriesDomain(secondaryChartSeries);
+  const [minSeriesValue, maxSeriesValue] = getSeriesDomain(primaryChartSeries, primaryVariable.zeroBased);
+  const [minSecondaryValue, maxSecondaryValue] = getSeriesDomain(
+    secondaryChartSeries, secondaryVariable?.zeroBased ?? false,
+  );
+  const variablesWithoutData = [
+    [primaryVariable, primaryChartSeries] as const,
+    ...(secondaryVariable ? [[secondaryVariable, secondaryChartSeries] as const] : []),
+  ].filter(([, series]) => series.every((item) => item.points.length === 0)).map(([variable]) => variable);
   return (
     <div className="view-stack well-monitoring well-detail">
       <div className="well-detail-head">
@@ -700,8 +729,10 @@ export function WellDetailScreen({
 
       <Panel
         className="well-chart-panel"
-        title={`Nivel freático y otras variables · ${well.name}`}
-        subtitle="Profundidad en metros bajo el suelo; los valores mayores indican mayor profundidad."
+        title={`Series de tiempo · ${well.name}`}
+        subtitle={levelAxis
+          ? "Profundidad en metros bajo el suelo; los valores mayores indican mayor profundidad."
+          : undefined}
         actions={
           <button
             type="button"
@@ -711,8 +742,16 @@ export function WellDetailScreen({
               setExporting(true);
               setExportError(null);
               try {
-                await downloadWorkbook(await createChartWorkbook(exportRows, secondaryAxisLabel),
-                  chartExportFilename(well.name, secondaryAxisLabel ?? "Nivel", exportRows));
+                await downloadWorkbook(await createChartWorkbook(exportRows, {
+                  primaryLabel: exportColumnLabel(primaryVariable),
+                  secondaryLabel: secondaryVariable ? exportColumnLabel(secondaryVariable) : undefined,
+                  levelAxis,
+                }), chartExportFilename(
+                  well.name,
+                  [primaryVariable, secondaryVariable].filter((variable) => variable !== undefined)
+                    .map(exportFileLabel).join("-"),
+                  exportRows,
+                ));
               } catch {
                 setExportError("No pudimos preparar el archivo. Intenta descargarlo nuevamente.");
               } finally {
@@ -764,21 +803,33 @@ export function WellDetailScreen({
             </details>
           </fieldset>
           <fieldset className="well-chart-variable-selector">
-            <legend>Variable del eje secundario</legend>
+            <legend>Variable del eje principal</legend>
             <select
               className="well-chart-select"
-              value={selectedSecondaryVariable ?? ""}
-              onChange={(event) => setSelectedSecondaryVariable(
-                event.target.value ? event.target.value as WellMeasurementVariable : null,
-              )}
+              value={primaryVariable.value}
+              onChange={(event) => setSelectedPrimaryVariable(event.target.value as WellMeasurementVariable)}
             >
-              <option value="">Solo profundidad</option>
-              {secondaryChartVariables.map((variable) => (
+              {chartVariables.map((variable) => (
                 <option key={variable.value} value={variable.value}>{variable.label}</option>
               ))}
             </select>
           </fieldset>
           <fieldset className="well-chart-variable-selector">
+            <legend>Variable del eje secundario</legend>
+            <select
+              className="well-chart-select"
+              value={secondaryVariable?.value ?? ""}
+              onChange={(event) => setSelectedSecondaryVariable(
+                event.target.value ? event.target.value as WellMeasurementVariable : null,
+              )}
+            >
+              <option value="">Ninguna</option>
+              {secondaryChartVariables.map((variable) => (
+                <option key={variable.value} value={variable.value}>{variable.label}</option>
+              ))}
+            </select>
+          </fieldset>
+          {levelAxis && <fieldset className="well-chart-variable-selector">
             <legend>Condiciones del nivel freático</legend>
             <details className="well-chart-multiselect">
               <summary className="well-chart-select well-chart-multiselect-trigger">
@@ -801,7 +852,7 @@ export function WellDetailScreen({
                 ))}
               </div>
             </details>
-          </fieldset>
+          </fieldset>}
         </div>
         <div className="well-chart-plot-area">
           {isLoggedIn && historyQuery.isPending ? (
@@ -825,11 +876,11 @@ export function WellDetailScreen({
                   El período tiene muchos datos; se muestran promedios diarios.
                 </p>
               )}
-              {selectedSecondaryVariable === "flowRate" && secondaryChartSeries.every((series) => series.points.length === 0) && (
-                <p className="well-chart-resolution-note" role="status">
-                  Sin datos de caudal en el período
+              {variablesWithoutData.map((variable) => (
+                <p key={variable.value} className="well-chart-resolution-note" role="status">
+                  Sin datos de {variable.name} en el período
                 </p>
-              )}
+              ))}
             <SimpleLineChart
               key={brushScope}
               brushRange={brushRange}
@@ -839,22 +890,24 @@ export function WellDetailScreen({
               maxValue={maxSeriesValue}
               minValue={minSeriesValue}
               mode="linear"
-              primaryAxisReversed
-              primaryAxisLabel="Nivel freático (m)"
+              primaryAxisReversed={levelAxis === "primary"}
+              primaryAxisLabel={primaryAxisLabel}
               secondaryAxisLabel={secondaryAxisLabel}
+              secondaryAxisReversed={levelAxis === "secondary"}
               secondaryMaxValue={maxSecondaryValue}
               secondaryMinValue={minSecondaryValue}
               series={selectedChartSeries}
               fillDots
               showDots
               showBrush
-              unit="m"
+              unit={primaryVariable.unit}
               xLabelAngle={-40}
             />
             </>
           ) : (
             <p className="well-chart-no-data" role="status">
-              No hay mediciones de nivel freático para los filtros seleccionados.
+              No hay mediciones de {primaryVariable.name}
+              {secondaryVariable ? ` ni de ${secondaryVariable.name}` : ""} para los filtros seleccionados.
             </p>
           )}
         </div>

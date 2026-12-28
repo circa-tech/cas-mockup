@@ -54,6 +54,7 @@ type SimpleLineChartProps = {
   secondaryMaxValue?: number;
   secondaryMinValue?: number;
   secondaryAxisLabel?: string;
+  secondaryAxisReversed?: boolean;
   unit: string;
   xLabelAngle?: number;
 };
@@ -77,6 +78,7 @@ export function SimpleLineChart({
   secondaryMaxValue,
   secondaryMinValue,
   secondaryAxisLabel,
+  secondaryAxisReversed = false,
   unit,
   xLabelAngle = 0,
 }: SimpleLineChartProps) {
@@ -164,6 +166,7 @@ export function SimpleLineChart({
                 orientation="right"
                 axisLine={{ stroke: "hsl(210 18% 84%)" }}
                 domain={[secondaryMinValue ?? minValue, secondaryMaxValue ?? maxValue]}
+                reversed={secondaryAxisReversed}
                 tick={{ fill: "hsl(215 14% 50%)", fontSize: 11 }}
                 tickFormatter={(value: number) => value.toFixed(1)}
                 tickLine={false}
