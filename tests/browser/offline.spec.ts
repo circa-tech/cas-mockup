@@ -21,6 +21,8 @@ const map = (id: number, properties: Record<string, unknown>) => ({ type: "Featu
 const etSeries = [{ fecha: "2026-10-01", etr: 1.2, etmax: 2.4 }, { fecha: "2026-10-09", etr: 1.4, etmax: 2.6 }];
 const thread = { id: threadId, title: "Datos de terreno", author_name: "Alice", created_at: "2026-10-09T10:00:00Z", last_activity_at: "2026-10-09T10:00:00Z", reply_count: 0, can_edit: true, can_delete: true };
 
+const publicPath = /^(weather-stations\/snapshot|modis-snow\/.+|et-lat\/(history|std-ae|serie-et|et-cult|mapa-sectores))$/;
+
 async function mockServices(
   context: BrowserContext,
   isOffline: () => boolean,
@@ -49,7 +51,10 @@ async function mockServices(
     if (isOffline()) return route.abort("internetdisconnected");
     const path = new URL(route.request().url()).pathname.replace("/api/v1/", "");
     expect(route.request().method()).toBe("GET");
-    expect(route.request().headers().authorization).toContain("Bearer ");
+    // Visitors only reach the public routes, and never send a credential.
+    const authorization = route.request().headers().authorization;
+    if (authorization === undefined) expect(path).toMatch(publicPath);
+    else expect(authorization).toMatch(/^Bearer .+\.signature$/);
     if ((failFirstSummary && ["weather-stations/snapshot", "et-lat/serie-et"].includes(path) && !attempted.has(path)) || (missingWeather && path === "weather-stations/snapshot")) {
       attempted.add(path);
       return route.abort("failed");
@@ -281,6 +286,41 @@ test("without a login nothing about wells is offered and a well link asks to sig
   await page.getByRole("button", { name: "Cerrar sesión" }).click();
   await expect(page.locator(".overview-card")).toHaveCount(3);
   await expect(page.getByRole("button", { name: "Pozos", exact: true })).toHaveCount(0);
+});
+
+test("a visitor sees the published data and is asked to sign in for parcels and downloads", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  await page.goto("./");
+  const cards = page.locator(".overview-card");
+  await expect(cards).toHaveCount(3);
+  await expect(cards.nth(0)).toContainText("1,4 mm/día");
+  await expect(cards.nth(1)).toContainText("% del área de la cuenca con nieve");
+  await expect(cards.nth(2)).toContainText("23,0 °C");
+
+  await page.getByRole("button", { name: "Meteo", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 3, name: "Estación guardada" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Nieve", exact: true }).click();
+  await expect(page.locator(".snow-season-brush")).toHaveCount(4);
+
+  await page.getByRole("button", { name: "Evapotranspiración", exact: true }).click();
+  await expect(page.getByText("9 oct 2026", { exact: true })).toBeVisible();
+  await expect(page.locator(".history-chart-et")).toHaveCount(2);
+  for (const tab of ["Por parcela", "Descargar imágenes"]) {
+    await page.getByRole("tab", { name: tab }).click();
+    await expect(page.getByLabel("Correo electrónico")).toBeVisible();
+    await page.getByRole("button", { name: "Seguir sin iniciar sesión" }).click();
+    await page.getByRole("button", { name: "Evapotranspiración", exact: true }).click();
+  }
+});
+
+test("a visitor sees an error instead of sample data when the service fails", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  await context.route("**/api/v1/**", (route) => route.fulfill({ status: 503, json: { detail: "unavailable" } }));
+  await page.goto("./");
+  await expect(page.locator(".overview-card").nth(0)).toContainText("Sin datos de evapotranspiración", { timeout: 15_000 });
+  await page.getByRole("button", { name: "Meteo", exact: true }).click();
+  await expect(page.getByText("No pudimos cargar las estaciones.")).toBeVisible();
 });
 
 test("leaving the login opened by a well link returns to the summary", async ({ page, context }) => {

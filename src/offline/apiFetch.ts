@@ -20,6 +20,13 @@ export function canSaveResponse(url: string) {
   return /^\/api\/v1\/(weather-stations\/snapshot|modis-snow\/(history|coverage-series|basins-geojson|latest-image)|et-lat\/(history|std-ae|serie-et|et-cult|mapa-sectores|mapa-cult|mapa-cuadrantes|et-poly|kc-poly|lai-poly|data-cuad)|wells\/(groundwater-measurements(?:\/history)?|admin\/me|registry(?:\/mine)?)|forum\/threads(?:\/[^/]+(?:\/posts)?)?)$/.test(path);
 }
 
+// Visitors read these without a session. The API protects parcel history (uso_id).
+export function isPublicResource(input: string) {
+  const url = new URL(input);
+  return !url.searchParams.has("uso_id") &&
+    /^\/api\/v1\/(weather-stations\/snapshot|modis-snow\/(history|coverage-series|basins-geojson|latest-image)|et-lat\/(history|std-ae|serie-et|et-cult|mapa-sectores))$/.test(url.pathname);
+}
+
 function canReadSavedResource(url: string, session: SavedSession) {
   const path = new URL(url).pathname;
   if (/^\/api\/v1\/et-lat\/(kc-poly|lai-poly)$/.test(path)) return session.role === "general_admin";
@@ -56,7 +63,8 @@ export async function apiFetch(input: string | URL, init: ApiFetchInit = {}): Pr
   }
 
   // Only foreground GETs share requests. Manual downloads are independent.
-  if (!cacheable || init.signal) return fetchLiveResponse(url, init);
+  const shareable = cacheable || (method === "GET" && isPublicResource(url));
+  if (!shareable || init.signal) return fetchLiveResponse(url, init);
   const key = JSON.stringify([current.generation, current.session?.idToken, url]);
   const existing = inFlight.get(key);
   if (existing) return (await existing).clone();
@@ -80,16 +88,20 @@ export async function fetchLiveResponse(
   const { generation, online, scope, session } = getOfflineState();
   const method = (init.method ?? "GET").toUpperCase();
   assertCurrent(generation, init.signal);
-  if (!online || !session?.idToken) {
+  const anonymous = !session?.idToken && method === "GET" && isPublicResource(url);
+  if (!online || (!session?.idToken && !anonymous)) {
     if (method !== "GET") throw new Error("Necesitas conexión para guardar cambios. No se enviará nada automáticamente.");
     throw new Error("No hay una sesión en línea disponible para consultar los datos.");
   }
   const headers = new Headers(init.headers);
-  headers.set("Authorization", `Bearer ${session.idToken}`);
+  if (session?.idToken) headers.set("Authorization", `Bearer ${session.idToken}`);
+  else headers.delete("Authorization");
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   const response = await fetch(url, { ...init, headers, cache: "no-store", signal });
   assertCurrent(generation, init.signal);
+  // Without a credential there is no private copy to protect or refresh.
+  if (!session?.idToken) return response;
 
   const deniedResource = method === "GET" && canSaveResponse(url) &&
     [401, 403, 404].includes(response.status);

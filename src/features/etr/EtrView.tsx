@@ -95,7 +95,7 @@ export function EtrView({
       )}
 
       {activeEtrTab === "sector" && (
-        <EtrSectorTab authIdToken={authIdToken} isLoggedIn={isLoggedIn} />
+        <EtrSectorTab authIdToken={authIdToken} />
       )}
       {isLoggedIn && activeEtrTab === "usage" && (
         <EtrUsageTab

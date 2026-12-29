@@ -227,10 +227,7 @@ export default function App() {
             />
           )}
           {app.activeView === "snow" && (
-            <SnowView
-              authIdToken={app.authIdToken}
-              isLoggedIn={app.hasAuthenticatedApiSession}
-            />
+            <SnowView authIdToken={app.authIdToken} />
           )}
           {app.activeView === "wells" && (
             <WellsView
@@ -273,7 +270,6 @@ export default function App() {
           )}
           {app.activeView === "meteo" && (
             <MeteoView
-              isLoggedIn={app.hasAuthenticatedApiSession}
               now={app.dashboardNow}
               onSelectStation={app.setSelectedStationId}
               onRetry={app.retryMeteo}

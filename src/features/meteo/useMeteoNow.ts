@@ -2,10 +2,9 @@ import { useEffect, useState } from "react";
 
 // Update at every minute boundary and after a background tab resumes. Calendar
 // rollover does not depend on new ingestion, HTTP responses or a page reload.
-export function useMeteoNow(initial: Date, live: boolean) {
+export function useMeteoNow(initial: Date) {
   const [now, setNow] = useState(initial);
   useEffect(() => {
-    if (!live) { setNow(initial); return; }
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
       setNow(new Date());
@@ -15,6 +14,6 @@ export function useMeteoNow(initial: Date, live: boolean) {
     tick();
     document.addEventListener("visibilitychange", tick);
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", tick); };
-  }, [initial, live]);
+  }, [initial]);
   return now;
 }
