@@ -241,7 +241,8 @@ test("well chart keeps its secondary selection and labels both axes", async ({ p
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
   await openWell(page, "Pozo 1");
   const secondary = page.locator("fieldset").filter({ has: page.locator("legend", { hasText: "Variable del eje secundario" }) }).locator("select");
-  await expect(secondary).toHaveValue("flowRate");
+  await expect(secondary).toHaveValue("");
+  await secondary.selectOption("flowRate");
   await page.locator("select").filter({ has: page.locator('option[value="all"]') }).selectOption("all");
   await expect(page.locator(".recharts-wrapper").getByText("Caudal (L/s)")).toBeVisible();
   await expect(page.locator(".recharts-wrapper").getByText("Nivel freático (m)")).toBeVisible();
@@ -258,6 +259,54 @@ test("well chart keeps its secondary selection and labels both axes", async ({ p
   await secondary.selectOption("flowRate");
   await expect(page.locator(".recharts-wrapper").getByText("Caudal (L/s)")).toBeVisible();
   await page.screenshot({ path: "test-results/well-chart-mobile.png", fullPage: true });
+});
+
+test("well chart plots any variable alone or paired, keeping level conditions", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ json: {
+    well_id: "well-1", resolution: "native", points: [8, 9].map((day) => ({ measurement_id: String(day),
+      measurement_date: `2026-10-0${day}`, measured_at: `2026-10-0${day}T12:00:00-03:00`, source: "api",
+      water_level_condition: day === 8 ? "static" : "dynamic",
+      values: { water_table_depth: 22 + day, flow_rate: day, ph: 7 + day / 10 } })),
+  } }));
+  await signIn(page, false);
+  await page.getByRole("button", { name: "Pozos", exact: true }).click();
+  await page.locator("select").filter({ has: page.locator('option[value="all"]') }).selectOption("all");
+  const field = (legend: string) => page.locator("fieldset").filter({ has: page.locator("legend", { hasText: legend }) });
+  const primary = field("Variable del eje principal").locator("select");
+  const secondary = field("Variable del eje secundario").locator("select");
+  const chart = page.locator(".recharts-wrapper");
+  await expect(primary).toHaveValue("waterTableDepth");
+  await expect(secondary).toHaveValue("");
+  await expect(page.getByText("Series de tiempo · Pozo guardado")).toBeVisible();
+  await expect(field("Condiciones del nivel freático")).toBeVisible();
+  // The depth axis starts at 0 at the top.
+  await expect(chart.getByText("0.0", { exact: true })).toBeVisible();
+
+  await primary.selectOption("ph");
+  await expect(chart.getByText("pH", { exact: true })).toBeVisible();
+  await expect(chart.getByText("Nivel freático (m)")).toHaveCount(0);
+  await expect(field("Condiciones del nivel freático")).toHaveCount(0);
+  await expect(page.getByText("Profundidad en metros bajo el suelo", { exact: false })).toHaveCount(0);
+  await expect(secondary.locator('option[value="ph"]')).toHaveCount(0);
+
+  await secondary.selectOption("waterTableDepth");
+  await expect(chart.getByText("Nivel freático (m)")).toBeVisible();
+  await expect(field("Condiciones del nivel freático")).toBeVisible();
+  await expect(page.locator(".recharts-legend-wrapper")).toContainText("Medición API · Nivel estático");
+  await expect(page.locator(".recharts-legend-wrapper")).toContainText("Medición API · Nivel dinámico");
+  const pending = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Descargar", exact: true }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toMatch(/^Pozo_Pozo_guardado_pH-Nivel_/);
+  const ExcelJS = (await import("exceljs")).default;
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.readFile((await download.path())!);
+  expect(workbook.worksheets[0].getRow(1).values).toEqual([undefined, "Fecha", "pH", "Nivel", "Tipo"]);
+  expect(workbook.worksheets[0].getCell("D2").value).toBe("Estático");
+
+  await primary.selectOption("waterTableDepth");
+  await expect(secondary).toHaveValue("");
 });
 
 test("prepared data and lazy tab assets survive an offline reload with an expired token", async ({ page, context }) => {
@@ -850,10 +899,11 @@ test("chart download contains the plotted daily values and Chile dates", async (
   await signIn(page, false);
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
   await page.locator("select").filter({ has: page.locator('option[value="all"]') }).selectOption("all");
+  await page.locator("fieldset").filter({ has: page.locator("legend", { hasText: "Variable del eje secundario" }) }).locator("select").selectOption("flowRate");
   const pendingDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "Descargar", exact: true }).click();
   const download = await pendingDownload;
-  expect(download.suggestedFilename()).toMatch(/Pozo_Pozo_guardado_Caudal.*2026-10-09.*xlsx$/);
+  expect(download.suggestedFilename()).toMatch(/Pozo_Pozo_guardado_Nivel-Caudal.*2026-10-09.*xlsx$/);
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.readFile((await download.path())!);
@@ -1202,6 +1252,7 @@ test("well chart explains flow outside the selected 24-hour window", async ({ pa
   await signIn(page, false);
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
   await page.locator("select").filter({ has: page.locator('option[value="24h"]') }).selectOption("24h");
+  await page.locator("fieldset").filter({ has: page.locator("legend", { hasText: "Variable del eje secundario" }) }).locator("select").selectOption("flowRate");
   await expect(page.getByText("Sin datos de caudal en el período", { exact: true })).toBeVisible();
 });
 
@@ -1225,6 +1276,7 @@ test("chart export follows the brush and includes secondary-only readings", asyn
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
   await openWell(page, "Pozo 1");
   await page.locator("select").filter({ has: page.locator('option[value="all"]') }).selectOption("all");
+  await page.locator("fieldset").filter({ has: page.locator("legend", { hasText: "Variable del eje secundario" }) }).locator("select").selectOption("flowRate");
   const ExcelJS = (await import("exceljs")).default;
   const readDownload = async () => {
     const pending = page.waitForEvent("download");
@@ -1311,9 +1363,14 @@ test("chart export follows the brush and includes secondary-only readings", asyn
   expect((await readDownload()).sheet.rowCount).toBe(8);
   await narrowToSecondaryOnly();
   await openWell(page, "Pozo 2");
+  // Without level readings the flow still plots, with a notice, and can be downloaded.
+  await expect(page.getByText("Sin datos de nivel freático en el período", { exact: true })).toBeVisible();
+  expect((await readDownload()).sheet.rowCount).toBe(8);
+  await secondary.selectOption("");
   await expect(page.getByText("No hay mediciones de nivel freático para los filtros seleccionados.", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Descargar", exact: true })).toBeDisabled();
   await openWell(page, "Pozo 1");
+  await secondary.selectOption("flowRate");
   expect((await readDownload()).sheet.rowCount).toBe(8);
 });
 
