@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cyclePhotoIndex, normalizeWellPhotoTitle, wellPhotoAccept, wellPhotoMaxBytes, wellPhotoTitleProblem, wellPhotoUploadProblem } from "../src/features/wells/wellPhotoUpload.ts";
+import {
+  cyclePhotoIndex,
+  normalizeWellPhotoDescription,
+  wellPhotoAccept,
+  wellPhotoAltText,
+  wellPhotoDescriptionMaxLength,
+  wellPhotoDescriptionProblem,
+  wellPhotoMaxBytes,
+  wellPhotoUploadedLabel,
+  wellPhotoUploadProblem,
+} from "../src/features/wells/wellPhotoUpload.ts";
 
 const file = (name: string, type: string, size = 1024) => ({ name, type, size });
 
@@ -32,12 +42,23 @@ test("arrows wrap around the photos", () => {
   assert.equal(cyclePhotoIndex(0, 1, 0), 0);
 });
 
-test("photo titles are trimmed and checked like the API", () => {
-  assert.equal(normalizeWellPhotoTitle("  Vista   norte v1.2 "), "Vista norte v1.2");
-  assert.equal(normalizeWellPhotoTitle("   "), null);
-  assert.equal(wellPhotoTitleProblem("Vista norte"), null);
-  assert.match(wellPhotoTitleProblem("  ") ?? "", /Escribe un título/);
-  assert.match(wellPhotoTitleProblem("a/b") ?? "", /no puede tener/);
-  assert.match(wellPhotoTitleProblem("a\\b") ?? "", /no puede tener/);
-  assert.match(wellPhotoTitleProblem("x".repeat(201)) ?? "", /hasta 200/);
+test("descriptions are trimmed, optional and limited like the API", () => {
+  assert.equal(normalizeWellPhotoDescription("  Válvula con fuga\nse reporta a mantención  "), "Válvula con fuga\nse reporta a mantención");
+  assert.equal(normalizeWellPhotoDescription("   "), null);
+  assert.equal(wellPhotoDescriptionProblem(""), null);
+  assert.equal(wellPhotoDescriptionProblem("Ruta C:\\pozos / norte"), null);
+  assert.equal(wellPhotoDescriptionProblem(`  ${"x".repeat(wellPhotoDescriptionMaxLength)}  `), null);
+  assert.match(wellPhotoDescriptionProblem("x".repeat(wellPhotoDescriptionMaxLength + 1)) ?? "", /hasta 1\.000 caracteres/);
+});
+
+test("shows when and by whom a photo was uploaded, in Chile's time", () => {
+  assert.equal(wellPhotoUploadedLabel("2026-12-12T15:00:00Z", "Juana Pérez"), "12 dic 2026 · Juana Pérez");
+  assert.equal(wellPhotoUploadedLabel("2026-09-01T02:00:00Z", null), "31 ago 2026");
+  assert.equal(wellPhotoUploadedLabel("2026-09-01T12:00:00Z", "  "), "1 sept 2026");
+});
+
+test("photos without a description never fall back to the file name", () => {
+  assert.equal(wellPhotoAltText("Caseta", 0, 3, "Pozo 1"), "Caseta");
+  assert.equal(wellPhotoAltText(null, 1, 3, "Pozo 1"), "Foto 2 de 3 del pozo Pozo 1");
+  assert.equal(wellPhotoAltText("  ", 0, 1, "Pozo 1"), "Foto 1 de 1 del pozo Pozo 1");
 });
