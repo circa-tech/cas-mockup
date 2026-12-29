@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, KeyRound, Link2, MailPlus, Save, UserRound, X } from "lucide-react";
+import { Check, Copy, KeyRound, Link2, MailPlus, Save, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Panel } from "../../components/Panel";
 import { RemoteDataState } from "../../components/RemoteDataState";
@@ -14,6 +14,7 @@ import {
   cancelInvitation,
   updatePendingRole,
   createResetLink,
+  deleteAdminUser,
   updateAdminUserRole,
   type AdminRole,
   type AdminUser,
@@ -243,6 +244,27 @@ export function AdminView({ authIdToken, currentUserUid, authRole }: AdminViewPr
     }
   };
 
+  const onDeleteUser = async (user: AdminUser) => {
+    const label = user.email ?? user.displayName ?? user.uid;
+    if (!authIdToken || !canInvite || user.uid === currentUserUid ||
+      !window.confirm(`¿Eliminar la cuenta de ${label}? Perderá el acceso a la plataforma y esta acción no se puede deshacer.`)) return;
+    setErrorMessage(null);
+    setBusy(true);
+    try {
+      await deleteAdminUser(authIdToken, user.uid);
+      queryClient.setQueryData<AdminUser[]>(
+        queryKeys.admin.users(authIdToken),
+        (current) => current?.filter((item) => item.uid !== user.uid),
+      );
+      await queryClient.invalidateQueries({ queryKey: queryKeys.admin.users(authIdToken) });
+      setNotice(`Se eliminó la cuenta de ${label}.`);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "No fue posible eliminar el usuario.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const onCancel = async (id: number, targetEmail: string) => {
     if (!authIdToken || !canInvite ||
       !window.confirm(`¿Cancelar la invitación a ${targetEmail}? El enlace dejará de funcionar.`)) return;
@@ -460,6 +482,11 @@ export function AdminView({ authIdToken, currentUserUid, authRole }: AdminViewPr
                         {canInvite && (
                           <button className="admin-table-action" type="button" disabled={busy} title="Generar enlace para restablecer contraseña" aria-label={`Restablecer contraseña de ${user.email ?? user.uid}`} onClick={() => void onReset(user.uid)}>
                             <KeyRound size={14} /> Restablecer
+                          </button>
+                        )}
+                        {canInvite && user.uid !== currentUserUid && (
+                          <button className="admin-table-action is-danger" type="button" disabled={busy} title="Eliminar usuario" aria-label={`Eliminar usuario ${user.email ?? user.uid}`} onClick={() => void onDeleteUser(user)}>
+                            <Trash2 size={14} /> Eliminar
                           </button>
                         )}
                       </td>
