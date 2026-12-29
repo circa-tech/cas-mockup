@@ -15,7 +15,6 @@ import { OtherWeatherNetworks } from "./MeteoInfo";
 import { formatMeteoValue } from "./metrics";
 
 type MeteoViewProps = {
-  isLoggedIn: boolean;
   now: Date;
   onRetry: () => void;
   onSelectStation: (stationId: string) => void;
@@ -97,7 +96,6 @@ const detailTabs = [
 type DetailTabId = (typeof detailTabs)[number]["id"];
 
 export function MeteoView({
-  isLoggedIn,
   now: initialNow,
   onRetry,
   onSelectStation,
@@ -105,7 +103,7 @@ export function MeteoView({
   stations,
   status,
 }: MeteoViewProps) {
-  const now = useMeteoNow(initialNow, isLoggedIn);
+  const now = useMeteoNow(initialNow);
   const [activeTab, setActiveTab] = useState<DetailTabId>("today");
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const index = detailTabs.findIndex((tab) => tab.id === activeTab);
@@ -120,8 +118,8 @@ export function MeteoView({
     setActiveTab(next.id);
     document.getElementById(`meteo-tab-${next.id}`)?.focus();
   };
-  if (isLoggedIn && (status === "loading" || status === "error" || stations.length === 0)) {
-    const isLoading = status === "loading";
+  if (status !== "ready" || stations.length === 0) {
+    const isLoading = status === "loading" || status === "idle";
 
     return (
       <div className="view-stack">

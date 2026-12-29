@@ -14,7 +14,6 @@ import {
 } from "recharts";
 import { Panel } from "../../components/Panel";
 import { RemoteDataState } from "../../components/RemoteDataState";
-import { SimpleLineChart, type LineSeries } from "../../components/SimpleLineChart";
 import { chartPalette } from "../../data/mockupData";
 import { queryKeys } from "../../lib/queryKeys";
 import { authQueryScope } from "../../lib/queryClient";
@@ -36,8 +35,6 @@ const SNOW_AREAS = [
   { id: "manflas", title: "Cuenca del río Manflas" },
 ] as const;
 
-type SnowAreaId = (typeof SNOW_AREAS)[number]["id"];
-type DemoSeriesByArea = Record<SnowAreaId, LineSeries[]>;
 type SeasonRow = { fecha: string; label: string; [year: string]: number | string | null };
 
 const seasonStart = "04-01";
@@ -54,9 +51,6 @@ const snowSeasonRange = {
   endIndex: calendarDayIndex(seasonEnd),
 };
 type VisibleRange = { startIndex: number; endIndex: number };
-const snowSeasonMonthNames = new Set([
-  "abr", "abril", "may", "mayo", "jun", "junio", "jul", "julio", "ago", "agosto", "sep", "sept", "septiembre",
-]);
 
 function snowHistoryYears(responses: Array<HistoryResponse | undefined>): number[] {
   const years = new Set<number>();
@@ -80,11 +74,6 @@ function snapshotYears(series?: ModisSnowCoverageSeries): number[] {
   return [...years].sort((a, b) => b - a);
 }
 
-function demoHistoryYears(seriesByArea: DemoSeriesByArea): number[] {
-  return [...new Set(seriesByArea.ae.map((series) => Number(series.label)).filter(Number.isInteger))]
-    .sort((a, b) => b - a);
-}
-
 function defaultYearPair(years: number[]): [number | null, number | null] {
   if (!years.length) return [null, null];
   const now = new Date();
@@ -92,21 +81,6 @@ function defaultYearPair(years: number[]): [number | null, number | null] {
   const first = years.includes(currentSeasonYear) ? currentSeasonYear : years[0];
   const second = years.includes(first - 1) ? first - 1 : years.find((year) => year !== first) ?? null;
   return [first, second];
-}
-
-function selectedDemoSeries(series: LineSeries[], firstYear: number | null, secondYear: number | null): LineSeries[] {
-  return [firstYear, secondYear].flatMap((year, index) => {
-    if (year === null) return [];
-    const source = series.find((line) => Number(line.label) === year);
-    if (!source) return [];
-    const points = source.points.filter((point) => isSnowSeasonMonth(point.label));
-    return [{ ...source, color: snowColors[index], points }];
-  });
-}
-
-function isSnowSeasonMonth(label: string): boolean {
-  const month = label.toLocaleLowerCase("es-CL").replaceAll(".", "").trim();
-  return snowSeasonMonthNames.has(month);
 }
 
 function comparisonRows(
@@ -299,23 +273,17 @@ function SeasonChart({
 
 export function SnowSeasonComparison({
   authIdToken,
-  demoSeriesByArea,
-  isLoggedIn,
 }: {
   authIdToken: string | null;
-  demoSeriesByArea: DemoSeriesByArea;
-  isLoggedIn: boolean;
 }) {
   const id = useId();
   const [visibleRange, setVisibleRange] = useState<VisibleRange>(snowSeasonRange);
   const [rangeRevision, setRangeRevision] = useState(0);
   const { online, session } = useOfflineState();
   const endDate = new Date().toISOString().slice(0, 10);
-  const historyEnabled = isLoggedIn;
   const coverageQuery = useQuery({
     queryKey: queryKeys.snow.coverage(authIdToken),
     queryFn: () => fetchModisSnowCoverageSeries(authIdToken),
-    enabled: isLoggedIn,
     staleTime: 30 * 60 * 1000,
   });
   const queries = useQueries({
@@ -324,7 +292,6 @@ export function SnowSeasonComparison({
       return {
         queryKey: ["history", authQueryScope(authIdToken), "modis-snow", params, "snow-season-comparison", online, Boolean(session?.idToken)],
         queryFn: ({ signal }: { signal: AbortSignal }) => fetchHistory("modis-snow", params, authIdToken, signal, "all"),
-        enabled: historyEnabled,
         staleTime: 5 * 60 * 1000,
         retry: (count: number, error: unknown) => !(error instanceof OfflineDataUnavailableError)
           && !(error instanceof ApiRequestError && [401, 403, 404, 422].includes(error.status)) && count < 1,
@@ -332,11 +299,8 @@ export function SnowSeasonComparison({
     }),
   });
 
-  const demoYears = demoHistoryYears(demoSeriesByArea);
   const historyYears = snowHistoryYears(queries.map((query) => query.data));
-  const availableYears = isLoggedIn
-    ? [...new Set([...historyYears, ...snapshotYears(coverageQuery.data)])].sort((a, b) => b - a)
-    : demoYears;
+  const availableYears = [...new Set([...historyYears, ...snapshotYears(coverageQuery.data)])].sort((a, b) => b - a);
   const [firstYearValue, setFirstYearValue] = useState<number | null>(null);
   const [secondYearValue, setSecondYearValue] = useState<number | null>(null);
   const [defaultFirst, defaultSecond] = defaultYearPair(availableYears);
@@ -345,7 +309,7 @@ export function SnowSeasonComparison({
   const secondYear = secondYearValue !== null && secondOptions.includes(secondYearValue)
     ? secondYearValue
     : (defaultSecond !== null && secondOptions.includes(defaultSecond) ? defaultSecond : secondOptions[0] ?? null);
-  const loadingYears = historyEnabled && !availableYears.length
+  const loadingYears = !availableYears.length
     && (coverageQuery.isPending || queries.some((query) => query.isPending));
   const selectFirstYear = (value: string) => {
     const next = Number(value);
@@ -406,8 +370,7 @@ export function SnowSeasonComparison({
         );
         return (
           <Panel key={area.id} title={area.title}>
-            {isLoggedIn ? (
-              (query.isPending || coverageQuery.isPending) && !query.data && !coverageQuery.data ? <RemoteDataState className="is-chart" tone="loading" title="Cargando historial" message="Consultando las temporadas disponibles desde 2021." />
+            {(query.isPending || coverageQuery.isPending) && !query.data && !coverageQuery.data ? <RemoteDataState className="is-chart" tone="loading" title="Cargando historial" message="Consultando las temporadas disponibles desde 2021." />
                 : query.isError && !query.data && !coverageQuery.data ? <RemoteDataState className="is-chart"
                   tone={!sessionRejected && (query.error instanceof OfflineDataUnavailableError || (query.error instanceof ApiRequestError && query.error.status === 404 && !coverageQuery.isError)) ? "empty" : "error"}
                   title={sessionRejected ? "La sesión dejó de ser válida"
@@ -428,17 +391,7 @@ export function SnowSeasonComparison({
                     rangeRevision={rangeRevision}
                     onVisibleRangeChange={setVisibleRange}
                   />
-                    : <RemoteDataState className="is-chart" tone="empty" title="Sin temporadas comparables" message="Todavía no hay datos publicados de dos temporadas de nieve para esta cuenca." />
-            ) : (
-              <SimpleLineChart
-                labelEvery={1}
-                maxValue={100}
-                minValue={0}
-                series={selectedDemoSeries(demoSeriesByArea[area.id], firstYear, secondYear)}
-                unit="Cobertura (%)"
-                xLabelAngle={-18}
-              />
-            )}
+                    : <RemoteDataState className="is-chart" tone="empty" title="Sin temporadas comparables" message="Todavía no hay datos publicados de dos temporadas de nieve para esta cuenca." />}
           </Panel>
         );
       })}

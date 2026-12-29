@@ -1,7 +1,6 @@
 import { lazy } from "react";
 import { Panel } from "../../components/Panel";
 import { RemoteDataState } from "../../components/RemoteDataState";
-import type { LineSeries } from "../../components/SimpleLineChart";
 import type { ModisSnowBasinsGeoJson } from "../../services/modisSnowApi";
 import { formatDate } from "../../utils/date";
 import { SnowSeasonComparison } from "./SnowSeasonComparison";
@@ -19,30 +18,20 @@ export function SnowCoverageTab({
   basinsTone,
   imageStatus,
   imageTone,
-  isLoggedIn,
-  jorqueraSeries,
   latestSnowImage,
-  manflasSeries,
-  overviewSeries,
-  pulidoSeries,
 }: {
   authIdToken: string | null;
   basinsGeoJson: ModisSnowBasinsGeoJson | null;
-  basinsStatus: "idle" | "loading" | "ready" | "error";
+  basinsStatus: "loading" | "ready" | "error";
   basinsTone: "error" | "loading";
-  imageStatus: "idle" | "loading" | "ready" | "error";
+  imageStatus: "loading" | "ready" | "error";
   imageTone: "error" | "loading";
-  isLoggedIn: boolean;
-  jorqueraSeries: LineSeries[];
   latestSnowImage: {
     bounds: { east: number; north: number; south: number; west: number } | null;
     crs: string | null;
     date: string | null;
     url: string | null;
   };
-  manflasSeries: LineSeries[];
-  overviewSeries: LineSeries[];
-  pulidoSeries: LineSeries[];
 }) {
   const latestImageSubtitle = latestSnowImage.date
     ? `imagen del ${formatDate(latestSnowImage.date)}`
@@ -58,7 +47,7 @@ export function SnowCoverageTab({
             </div>
 
             <div className="snow-image-card">
-              {isLoggedIn && imageStatus !== "ready" && basinsStatus !== "ready" ? (
+              {imageStatus !== "ready" && basinsStatus !== "ready" ? (
                 <RemoteDataState
                   className="is-snow-image"
                   title={
@@ -75,7 +64,7 @@ export function SnowCoverageTab({
                 />
               ) : (
                 <SnowCoverageMap
-                  featureCollection={isLoggedIn ? basinsGeoJson : undefined}
+                  featureCollection={basinsGeoJson}
                   imageBounds={latestSnowImage.bounds}
                   imageCrs={latestSnowImage.crs}
                   imageUrl={latestSnowImage.url}
@@ -92,16 +81,7 @@ export function SnowCoverageTab({
                 Puedes cambiar los años para revisar períodos con datos disponibles.
               </p>
             </div>
-            <SnowSeasonComparison
-              authIdToken={authIdToken}
-              demoSeriesByArea={{
-                ae: overviewSeries,
-                jorquera: jorqueraSeries,
-                pulido: pulidoSeries,
-                manflas: manflasSeries,
-              }}
-              isLoggedIn={isLoggedIn}
-            />
+            <SnowSeasonComparison authIdToken={authIdToken} />
           </div>
         </div>
   );

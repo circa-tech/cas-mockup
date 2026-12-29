@@ -3,12 +3,7 @@ import { useMemo, useState } from "react";
 import type { LineSeries } from "../components/SimpleLineChart";
 import {
   computeOverviewCards,
-  etrLastUpdateIso,
-  etrOverviewSeasonSeries,
   getFreshnessStatus,
-  meteoStationPoints,
-  snowLastUpdateIso,
-  snowOverviewSeries,
   staleThresholdDaysDefault,
   type WellMapPoint,
 } from "../data/mockupData";
@@ -36,16 +31,15 @@ const toSummaryUpdateIso = (date: string, fallback: string) =>
 
 export function useDashboardData({
   authIdToken,
-  hasAuthenticatedApiSession,
+  enabled,
   now,
   wells,
 }: {
   authIdToken: string | null;
-  hasAuthenticatedApiSession: boolean;
+  enabled: boolean;
   now: Date;
   wells: WellMapPoint[];
 }) {
-  const enabled = hasAuthenticatedApiSession;
   // null until the user picks a station; until then the default station is shown.
   const [chosenStationId, setSelectedStationId] = useState<string | null>(null);
   const meteoQuery = useQuery({
@@ -82,14 +76,13 @@ export function useDashboardData({
     staleTime: 5 * 60 * 1000,
   });
 
-  const stationData = enabled ? (meteoQuery.data ?? []) : meteoStationPoints;
   const stations = useMemo(
     () =>
-      stationData.map((station) => ({
+      (meteoQuery.data ?? []).map((station) => ({
         ...station,
         status: getFreshnessStatus(station.lastUpdate, now, staleThresholdDaysDefault),
       })),
-    [now, stationData],
+    [now, meteoQuery.data],
   );
   const meteoStatus: RemoteLoadStatus = !enabled
     ? "idle"
@@ -105,28 +98,25 @@ export function useDashboardData({
       : null;
 
   const etrSummary = etrSummaryQuery.data ?? etrSeriesQuery.data?.at(-1);
-  const etrOverviewSummary = enabled
-    ? etrSummary
-      ? {
-          lastDate: etrSummary.fecha,
-          meanValue: etrSummary.etr ?? 0,
-        }
-      : { lastDate: "Sin datos", meanValue: 0 }
-    : { lastDate: "2025-10-09", meanValue: 1.2 };
-  const etrOverviewSeries: LineSeries[] = useMemo(() => enabled
-    ? etrSeriesQuery.data
-      ? toEtrEtmaxSeries(etrSeriesQuery.data)
-      : []
-    : etrOverviewSeasonSeries, [enabled, etrSeriesQuery.data]);
+  const etrOverviewSummary = etrSummary
+    ? {
+        lastDate: etrSummary.fecha,
+        meanValue: etrSummary.etr ?? 0,
+      }
+    : { lastDate: "Sin datos", meanValue: 0 };
+  const etrOverviewSeries: LineSeries[] = useMemo(
+    () => etrSeriesQuery.data ? toEtrEtmaxSeries(etrSeriesQuery.data) : [],
+    [etrSeriesQuery.data],
+  );
   const etrFailure = (!etrSummary && etrSummaryQuery.error) || (!etrSeriesQuery.data && etrSeriesQuery.error);
   const etrErrorMessage = etrFailure
     ? toRemoteErrorMessage(etrFailure, "No fue posible cargar ET-LAT.")
     : null;
 
-  const snowOverview = useMemo(() => enabled
-    ? buildSnowOverview(snowHistoryQuery.data, snowQuery.data?.ae)
-    : { lastDate: snowLastUpdateIso, series: snowOverviewSeries },
-  [enabled, snowHistoryQuery.data, snowQuery.data]);
+  const snowOverview = useMemo(
+    () => buildSnowOverview(snowHistoryQuery.data, snowQuery.data?.ae),
+    [snowHistoryQuery.data, snowQuery.data],
+  );
   const snowOverviewSeriesForSummary: LineSeries[] = snowOverview.series;
   const snowLoading = enabled && !snowOverview.lastDate && (snowQuery.isPending || snowHistoryQuery.isPending);
   const snowFailure = !snowLoading && !snowOverview.lastDate && (snowHistoryQuery.error || snowQuery.error);
@@ -144,21 +134,16 @@ export function useDashboardData({
   const overviewCards = useMemo(() => {
     return computeOverviewCards({
       etrLastDate: etrOverviewSummary.lastDate,
-      etrLastUpdate: enabled
-        ? toSummaryUpdateIso(etrOverviewSummary.lastDate, "")
-        : etrLastUpdateIso,
+      etrLastUpdate: toSummaryUpdateIso(etrOverviewSummary.lastDate, ""),
       etrMeanValue: etrOverviewSummary.meanValue,
       meteoStatus,
       now,
-      snowLastUpdate: enabled
-        ? snowOverview.lastDate ? toSummaryUpdateIso(snowOverview.lastDate, "") : ""
-        : snowLastUpdateIso,
+      snowLastUpdate: snowOverview.lastDate ? toSummaryUpdateIso(snowOverview.lastDate, "") : "",
       snowSeries: snowOverviewSeriesForSummary,
       stations,
       wells,
     });
   }, [
-    enabled,
     etrOverviewSummary,
     meteoStatus,
     now,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { mockNowIso, views, type ViewId } from "../data/mockupData";
+import { views, type ViewId } from "../data/mockupData";
 import { useWellsController } from "../features/wells/useWellsController";
 import { useAuthSession } from "./useAuthSession";
 import { useDashboardData } from "./useDashboardData";
@@ -38,10 +38,9 @@ export function useAppController() {
   const canViewCommunity =
     hasAuthenticatedApiSession &&
     ["cas_user", "technical_admin", "general_admin"].includes(auth.authRole);
-  const dashboardNow = useMemo(() => {
-    const timestamp = auth.authUid ? Date.now() : new Date(mockNowIso).getTime();
-    return new Date(timestamp);
-  }, [auth.authUid]);
+  // Summary, sector ET, snow and weather are public: visitors read them without a session.
+  const canReadPublicData = auth.authReady && (offline.online || hasAuthenticatedApiSession);
+  const dashboardNow = useMemo(() => new Date(), [auth.authUid]);
 
   const wells = useWellsController({
     authIdToken: auth.authIdToken,
@@ -82,7 +81,7 @@ export function useAppController() {
 
   const dashboard = useDashboardData({
     authIdToken: auth.authIdToken,
-    hasAuthenticatedApiSession,
+    enabled: canReadPublicData,
     now: dashboardNow,
     wells: wells.wells,
   });

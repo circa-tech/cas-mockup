@@ -1,12 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
-  snowJorqueraSeries,
-  snowManflasSeries,
-  snowOverviewSeries,
-  snowPulidoSeries,
-} from "../../data/mockupData";
-import {
   getSnowBalanceYears,
   snowBalanceLatestYear,
   type SnowBalanceBasinId,
@@ -24,24 +18,19 @@ const showSnowBalance = false;
 
 export function SnowView({
   authIdToken,
-  isLoggedIn,
 }: {
   authIdToken: string | null;
-  isLoggedIn: boolean;
 }) {
   const [activeSnowTab, setActiveSnowTab] = useState<"coverage" | "balance">("coverage");
   const visibleSnowTab = showSnowBalance ? activeSnowTab : "coverage";
-  const enabled = isLoggedIn;
   const imageQuery = useQuery({
     queryKey: queryKeys.snow.image(authIdToken),
     queryFn: () => fetchModisSnowLatestImage(authIdToken!),
-    enabled,
     staleTime: 30 * 60 * 1000,
   });
   const basinsQuery = useQuery({
     queryKey: queryKeys.snow.basins(authIdToken),
     queryFn: () => fetchModisSnowBasinsGeoJson(authIdToken!),
-    enabled,
     staleTime: Infinity,
   });
   const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -82,20 +71,16 @@ export function SnowView({
     setSelectedBalanceYear(availableBalanceYears[0] ?? snowBalanceLatestYear);
   }, [availableBalanceYears, selectedBalanceYear]);
 
-  const imageStatus = !enabled
-    ? "idle"
-    : imageQuery.isPending
-      ? "loading"
-      : (imageQuery.isError && !imageQuery.data)
-        ? "error"
-        : "ready";
-  const basinsStatus = !enabled
-    ? "idle"
-    : basinsQuery.isPending
-      ? "loading"
-      : (basinsQuery.isError && !basinsQuery.data)
-        ? "error"
-        : "ready";
+  const imageStatus = imageQuery.isPending
+    ? "loading"
+    : (imageQuery.isError && !imageQuery.data)
+      ? "error"
+      : "ready";
+  const basinsStatus = basinsQuery.isPending
+    ? "loading"
+    : (basinsQuery.isError && !basinsQuery.data)
+      ? "error"
+      : "ready";
   const imageTone = (imageQuery.isError && !imageQuery.data) ? "error" : "loading";
   const basinsTone = (basinsQuery.isError && !basinsQuery.data) ? "error" : "loading";
 
@@ -136,12 +121,7 @@ export function SnowView({
           basinsTone={basinsTone}
           imageStatus={imageStatus}
           imageTone={imageTone}
-          isLoggedIn={isLoggedIn}
-          jorqueraSeries={snowJorqueraSeries}
           latestSnowImage={latestSnowImage}
-          manflasSeries={snowManflasSeries}
-          overviewSeries={snowOverviewSeries}
-          pulidoSeries={snowPulidoSeries}
         />
       )}
 
