@@ -1,7 +1,7 @@
 import { normalizeTitularRut, invalidTitularRutMessage } from "./titular";
 import { useQuery } from "@tanstack/react-query";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getFreshnessStatus, staleThresholdDaysDefault, wellMapPoints } from "../../data/mockupData";
+import { getFreshnessStatus, staleThresholdDaysDefault, type WellMapPoint } from "../../data/mockupData";
 import { queryKeys } from "../../lib/queryKeys";
 import { ApiRequestError, ApiTransportError } from "../../services/apiError";
 import {
@@ -31,6 +31,9 @@ import { findMeasurementSheet, parseMeasurementWorkbook, readMeasurementFile, ty
 import { workbookUploadErrorMessage, workbookUploadIssues } from "./measurementErrors";
 import { reportWellCreationFailure } from "./wellCreationErrors";
 import type { WellMeasurementFormState, WellRegistryFormState } from "./WellsView";
+import { resolveWellsAccess } from "./wellsAccess";
+
+const noWells: WellMapPoint[] = [];
 
 const emptyCapabilities: WellsCapabilities = {
   canAddMeasurements: false,
@@ -273,16 +276,20 @@ const buildWellRegistryPayload = (
 
 export function useWellsController({
   authIdToken,
+  authRole,
   authUid,
   hasAuthenticatedApiSession,
   now,
+  signedIn,
 }: {
   authIdToken: string | null;
+  authRole: string;
   authUid: string | null;
   hasAuthenticatedApiSession: boolean;
   now: Date;
+  signedIn: boolean;
 }) {
-  const [selectedWellId, setSelectedWellId] = useState(wellMapPoints[0].id);
+  const [selectedWellId, setSelectedWellId] = useState("");
   const [wellRegistryStatus, setWellRegistryStatus] = useState<RemoteLoadStatus>("idle");
   const [wellRegistryMessage, setWellRegistryMessage] = useState<string | null>(null);
   const [wellCreationConnectionMessage, setWellCreationConnectionMessage] = useState<string | null>(null);
@@ -330,6 +337,13 @@ export function useWellsController({
     staleTime: 5 * 60 * 1000,
   });
   const wellsCapabilities = capabilitiesQuery.data ?? emptyCapabilities;
+  const wellsAccess = resolveWellsAccess({
+    signedIn,
+    hasSession: hasAuthenticatedApiSession,
+    role: authRole,
+    canViewWells: capabilitiesQuery.data?.canViewWells,
+    failed: capabilitiesQuery.isError,
+  });
   const registryQuery = useQuery({
     queryKey: queryKeys.wells.registry(authIdToken, !wellsCapabilities.canManageCas),
     queryFn: () =>
@@ -343,8 +357,8 @@ export function useWellsController({
   });
   const wellRegistryEntries = registryQuery.data ?? [];
   const wellState = hasAuthenticatedApiSession
-    ? (measurementsQuery.data ?? [])
-    : wellMapPoints;
+    ? (measurementsQuery.data ?? noWells)
+    : noWells;
   const wellsStatus: RemoteLoadStatus = !hasAuthenticatedApiSession
     ? "idle"
     : measurementsQuery.isPending
@@ -672,6 +686,7 @@ export function useWellsController({
     wells,
     wellsCapabilities,
     wellsErrorMessage,
+    wellsAccess,
     wellsStatus,
   };
 }

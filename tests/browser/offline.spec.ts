@@ -222,6 +222,52 @@ test("a user with a single well enters its record directly", async ({ page, cont
   await page.screenshot({ path: "test-results/well-record-mobile.png", fullPage: true });
 });
 
+test("without a login nothing about wells is offered and a well link asks to sign in", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ json: { available_from: null, available_to: null, resolution: "native", points: [] } }));
+  await page.goto("./");
+  await expect(page.locator(".overview-card")).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "Pozos", exact: true })).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(/pozo/i);
+
+  await page.goto("./#pozo=well-1");
+  await page.reload();
+  await expect(page.getByLabel("Correo electrónico")).toBeVisible();
+  await page.getByLabel("Correo electrónico").fill(alice.email);
+  await page.getByLabel("Contraseña", { exact: true }).fill("offline-test-password");
+  await page.getByRole("button", { name: "Ingresar", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Pozo guardado", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/#pozo=well-1$/);
+
+  await page.getByRole("button", { name: "Cerrar sesión" }).click();
+  await expect(page.locator(".overview-card")).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "Pozos", exact: true })).toHaveCount(0);
+});
+
+test("leaving the login opened by a well link returns to the summary", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  await page.goto("./#pozo=well-1");
+  await expect(page.getByLabel("Correo electrónico")).toBeVisible();
+  await page.getByRole("button", { name: "Seguir sin iniciar sesión" }).click();
+  await expect(page.locator(".overview-card")).toHaveCount(3);
+  await expect(page).not.toHaveURL(/pozo/);
+});
+
+test("a user without wells does not see the wells view, not even from a link", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  await context.route("**/api/v1/wells/groundwater-measurements", (route) => route.fulfill({ json: [] }));
+  await context.route("**/api/v1/wells/admin/me", (route) => route.fulfill({ json: { canViewWells: false } }));
+  const capabilities = page.waitForResponse("**/api/v1/wells/admin/me");
+  await signIn(page, false);
+  await capabilities;
+  await expect(page.locator(".overview-card")).toHaveCount(3);
+  await expect(page.locator(".overview-card").last()).toContainText("23,0 °C");
+  await expect(page.getByRole("button", { name: "Pozos", exact: true })).toHaveCount(0);
+  await page.evaluate(() => { window.location.hash = "#pozo=well-1"; });
+  await expect(page).not.toHaveURL(/pozo/);
+  await expect(page.locator(".overview-card")).toHaveCount(3);
+});
+
 test("well chart keeps its secondary selection and labels both axes", async ({ page, context }) => {
   await mockServices(context, () => false);
   await context.route("**/api/v1/wells/groundwater-measurements", (route) => route.fulfill({ json:
@@ -681,9 +727,10 @@ test("summary loading states do not display demo dates or stale-data warnings", 
   await signIn(page, false);
   const cards = page.locator(".overview-card");
   try {
-    await expect(cards).toHaveCount(4);
-    await expect(cards.locator(".status-pill.is-neutral")).toHaveText(Array(4).fill("Cargando…"));
-    await expect(cards.locator("small")).toHaveText(Array(4).fill("Consultando fecha de actualización…"));
+    // The wells card waits until the API confirms the user has wells.
+    await expect(cards).toHaveCount(3);
+    await expect(cards.locator(".status-pill.is-neutral")).toHaveText(Array(3).fill("Cargando…"));
+    await expect(cards.locator("small")).toHaveText(Array(3).fill("Consultando fecha de actualización…"));
     await expect(page.getByLabel("Disponibilidad sin conexión")).toHaveCount(0);
     await page.screenshot({ path: "test-results/summary-loading.png", fullPage: true, animations: "disabled" });
   } finally {

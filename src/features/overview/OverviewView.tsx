@@ -12,6 +12,7 @@ import { getCurrentValue, getDailyChangeValue } from "../wells/wellMetrics";
 import { OverviewMiniLine } from "./OverviewMiniLine";
 
 type OverviewViewProps = {
+  canViewWells: boolean;
   cards: OverviewCard[];
   etrErrorMessage: string | null;
   etrSeries: LineSeries[];
@@ -47,7 +48,8 @@ const freshnessTooltipMap = {
 } as const;
 
 export function OverviewView({
-  cards,
+  canViewWells,
+  cards: allCards,
   etrErrorMessage,
   etrSeries,
   etrStatus,
@@ -62,6 +64,7 @@ export function OverviewView({
   wellsStatus,
   wells,
 }: OverviewViewProps) {
+  const cards = canViewWells ? allCards : allCards.filter((card) => card.targetView !== "wells");
   const etrMiniLines = etrSeries.map((line, index) => ({
     color: line.color,
     label: index === 0 ? "Evapotranspiración real (ETR)" : "Evapotranspiración máxima (ETmax)",
@@ -103,8 +106,9 @@ export function OverviewView({
       <div className="view-intro">
         <h2>Resumen del valle</h2>
         <p>
-          Lo más reciente de evapotranspiración, nieve, pozos y clima. Toca una
-          tarjeta para ver el detalle.
+          Lo más reciente de{" "}
+          {canViewWells ? "evapotranspiración, nieve, pozos y clima" : "evapotranspiración, nieve y clima"}.
+          Toca una tarjeta para ver el detalle.
         </p>
       </div>
       <div className="overview-grid">
