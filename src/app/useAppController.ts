@@ -23,18 +23,6 @@ export function useAppController() {
     if (activeView !== "wells" && readWellsRoute(url.hash)) url.hash = "";
     window.history.replaceState(window.history.state, "", url);
   }, [activeView]);
-  useEffect(() => {
-    // Back/forward or a pasted #pozo=ID link returns to the wells view.
-    const openWellsFromUrl = () => {
-      if (readWellsRoute(window.location.hash)) setActiveView("wells");
-    };
-    window.addEventListener("popstate", openWellsFromUrl);
-    window.addEventListener("hashchange", openWellsFromUrl);
-    return () => {
-      window.removeEventListener("popstate", openWellsFromUrl);
-      window.removeEventListener("hashchange", openWellsFromUrl);
-    };
-  }, []);
   const [appScreen, setAppScreen] = useState<"dashboard" | "login">("dashboard");
   const auth = useAuthSession();
   const offline = useOfflineState();
@@ -50,10 +38,6 @@ export function useAppController() {
   const canViewCommunity =
     hasAuthenticatedApiSession &&
     ["cas_user", "technical_admin", "general_admin"].includes(auth.authRole);
-  const visibleActiveView =
-    (activeView === "forum" || activeView === "tutorials") && !canViewCommunity
-      ? "overview"
-      : activeView;
   const dashboardNow = useMemo(() => {
     const timestamp = auth.authUid ? Date.now() : new Date(mockNowIso).getTime();
     return new Date(timestamp);
@@ -61,10 +45,41 @@ export function useAppController() {
 
   const wells = useWellsController({
     authIdToken: auth.authIdToken,
+    authRole: auth.authRole,
     authUid: auth.authUid,
     hasAuthenticatedApiSession,
     now: dashboardNow,
+    signedIn,
   });
+  const canViewWells = wells.wellsAccess === "allowed";
+  const visibleActiveView =
+    ((activeView === "forum" || activeView === "tutorials") && !canViewCommunity) ||
+    (activeView === "wells" && wells.wellsAccess === "denied")
+      ? "overview"
+      : activeView;
+  // Signed in but without wells: links to them are ignored. (Signed out: see below.)
+  const ignoreWellLinks =
+    auth.authReady && auth.isLoggedIn && wells.wellsAccess === "denied";
+  useEffect(() => {
+    // Back/forward or a pasted #pozo=ID link returns to the wells view.
+    const openWellsFromUrl = () => {
+      if (!readWellsRoute(window.location.hash)) return;
+      if (!ignoreWellLinks) {
+        setActiveView("wells");
+        return;
+      }
+      const url = new URL(window.location.href);
+      url.hash = "";
+      window.history.replaceState(window.history.state, "", url);
+    };
+    window.addEventListener("popstate", openWellsFromUrl);
+    window.addEventListener("hashchange", openWellsFromUrl);
+    return () => {
+      window.removeEventListener("popstate", openWellsFromUrl);
+      window.removeEventListener("hashchange", openWellsFromUrl);
+    };
+  }, [ignoreWellLinks]);
+
   const dashboard = useDashboardData({
     authIdToken: auth.authIdToken,
     hasAuthenticatedApiSession,
@@ -79,19 +94,20 @@ export function useAppController() {
           (view.id !== "admin" || canManageUsers) &&
           ((view.id !== "forum" && view.id !== "tutorials") ||
             canViewCommunity) &&
-          (view.id !== "wells" ||
-            !hasAuthenticatedApiSession ||
-            auth.authRole !== "public_user"),
+          (view.id !== "wells" || canViewWells),
       ),
-    [auth.authRole, canManageUsers, canViewCommunity, hasAuthenticatedApiSession],
+    [canManageUsers, canViewCommunity, canViewWells],
   );
 
   useEffect(() => {
+    if (!auth.authReady) return;
+    if (activeView === "wells" && !auth.isLoggedIn) {
+      // A shared well link (#pozo=ID) asks to sign in and then opens the well.
+      setAppScreen("login");
+      return;
+    }
     const cannotOpenAdmin = activeView === "admin" && !canManageUsers;
-    const cannotOpenWells =
-      activeView === "wells" &&
-      hasAuthenticatedApiSession &&
-      auth.authRole === "public_user";
+    const cannotOpenWells = activeView === "wells" && wells.wellsAccess === "denied";
     const cannotOpenCommunity =
       (activeView === "forum" || activeView === "tutorials") &&
       !canViewCommunity &&
@@ -102,16 +118,20 @@ export function useAppController() {
   }, [
     activeView,
     auth.authIdToken,
-    auth.authRole,
+    auth.authReady,
     auth.isLoggedIn,
     canManageUsers,
     canViewCommunity,
-    hasAuthenticatedApiSession,
+    wells.wellsAccess,
   ]);
 
   const finishLogin = () => {
     // Keep a shared well link (#pozo=ID) across the sign-in.
     setActiveView(readWellsRoute(window.location.hash) ? "wells" : "overview");
+    setAppScreen("dashboard");
+  };
+  const leaveLogin = () => {
+    if (activeView === "wells") setActiveView("overview");
     setAppScreen("dashboard");
   };
   const handleGoogleLogin = async () => {
@@ -145,6 +165,7 @@ export function useAppController() {
     availableViews,
     canDownloadEt,
     canManageUsers,
+    canViewWells,
     dashboardNow,
     ...dashboard,
     handleEmailPasswordLogin,
@@ -164,6 +185,7 @@ export function useAppController() {
     },
     hasAuthenticatedApiSession,
     isLoggedIn: auth.isLoggedIn,
+    leaveLogin,
     setAppScreen,
     ...wells,
   };

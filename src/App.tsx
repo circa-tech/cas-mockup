@@ -102,7 +102,7 @@ export default function App() {
         }
       >
         <LoginView
-          onBack={() => app.setAppScreen("dashboard")}
+          onBack={app.leaveLogin}
           onGoogleLogin={app.handleGoogleLogin}
           onEmailPasswordLogin={app.handleEmailPasswordLogin}
         />
@@ -120,7 +120,7 @@ export default function App() {
           <div>
             <h1>Agua con Dato</h1>
             <p>
-              Nieve, cultivos, pozos y clima del Valle de Copiapó
+              {app.canViewWells ? "Nieve, cultivos, pozos y clima" : "Nieve, cultivos y clima"} del Valle de Copiapó
             </p>
           </div>
         </div>
@@ -200,6 +200,7 @@ export default function App() {
         >
           {app.activeView === "overview" && (
             <OverviewView
+              canViewWells={app.canViewWells}
               cards={app.overviewCards}
               etrErrorMessage={app.etrErrorMessage}
               etrStatus={app.etrStatus}
