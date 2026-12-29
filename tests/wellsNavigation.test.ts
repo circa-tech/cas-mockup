@@ -48,9 +48,9 @@ test("search covers name, titular and work code, and combines with the subsector
   const items = buildWellListItems(
     [point("w1", "Pozo Los Loros"), point("w2", "Pozo Toledo"), point("OB-9", "Pozo El Bodegón")],
     [
-      entry("w1", { titularName: "Agrícola Ejemplo", shacSubsector: "Subsector 10" }),
-      entry("w2", { codigoObra: "OB-0302", shacSubsector: "Subsector 3" }),
-      entry("reg-3", { codigoObra: "OB-9", titularName: "Comunidad Norte" }),
+      entry("w1", { name: "Pozo Los Loros", titularName: "Agrícola Ejemplo", shacSubsector: "Subsector 10" }),
+      entry("w2", { name: "Pozo Toledo", codigoObra: "OB-0302", shacSubsector: "Subsector 3" }),
+      entry("reg-3", { name: "Pozo El Bodegón", codigoObra: "OB-9", titularName: "Comunidad Norte" }),
     ],
   );
   assert.equal(items[2].entry?.id, "reg-3", "older measurements are matched by work code");
@@ -65,6 +65,46 @@ test("search covers name, titular and work code, and combines with the subsector
   assert.deepEqual(subsectorOptions(items), ["Subsector 3", "Subsector 10", NO_SUBSECTOR]);
   assert.deepEqual(groupBySubsector(items).map((group) => [group.name, group.items.length]),
     [["Subsector 3", 1], ["Subsector 10", 1], [NO_SUBSECTOR, 1]]);
+});
+
+test("registered wells without measurements are listed, and no well is lost or repeated", () => {
+  const items = buildWellListItems(
+    [
+      { ...point("w1", "Nombre antiguo"), lat: -1, lng: -1 },
+      point("OB-7", "Pozo por código"),
+      point("orphan", "Pozo fuera del registro"),
+    ],
+    [
+      entry("w1", { name: "Pozo Los Loros", lat: -27.1, lng: -70.1 }),
+      entry("reg-7", { name: "Pozo Siete", codigoObra: "OB-7" }),
+      entry("new", { name: " Pozo Nuevo ", shacSubsector: "Subsector 3", telemetryEnabled: true }),
+      entry("blank", { name: "  " }),
+      entry("no-coords", { name: "Sin coordenadas", lat: Number.NaN }),
+      entry("inactive", { name: "Inactivo", active: false }),
+    ],
+  );
+  assert.deepEqual(items.map((item) => [item.well.id, item.well.name, item.hasMeasurements]), [
+    ["w1", "Pozo Los Loros", true],
+    ["OB-7", "Pozo Siete", true],
+    ["orphan", "Pozo fuera del registro", true],
+    ["new", "Pozo Nuevo", false],
+  ]);
+  assert.deepEqual([items[0].well.lat, items[0].well.lng], [-27.1, -70.1], "the registry places the well");
+  const fresh = items[3];
+  assert.equal(fresh.well.status, "stale");
+  assert.equal(fresh.well.lastUpdate, "");
+  assert.equal(fresh.well.sourceType, "telemetry");
+  assert.equal(fresh.level, null);
+  assert.equal(fresh.subsector, "Subsector 3");
+  assert.deepEqual(filterWellListItems(items, "nuevo", ["Subsector 3"]).map((item) => item.well.id), ["new"]);
+});
+
+test("a well matched by id is not matched again by work code", () => {
+  const items = buildWellListItems(
+    [point("w1", "A"), point("OB-1", "B")],
+    [entry("w1", { name: "Pozo A", codigoObra: "OB-1" })],
+  );
+  assert.deepEqual(items.map((item) => [item.well.id, item.entry?.id ?? null]), [["w1", "w1"], ["OB-1", null]]);
 });
 
 test("the data dialog lists every registry field and counts the missing ones", () => {

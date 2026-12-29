@@ -225,8 +225,9 @@ export function WellsView({
     );
   }
 
-  if (isLoggedIn && (status === "loading" || status === "error" || wells.length === 0)) {
-    const isLoading = status === "loading";
+  if (isLoggedIn && (status === "loading" || status === "error" || items.length === 0)) {
+    // With no measured wells, wait for the registry before saying there are none.
+    const isLoading = status === "loading" || (items.length === 0 && wellRegistryStatus === "loading");
     return (
       <div className="view-stack well-monitoring">
         <WellsSectionHeader

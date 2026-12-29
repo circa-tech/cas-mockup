@@ -123,7 +123,7 @@ export function WellsSelectionScreen({
           <div className="map-legend">
             <span><i className="legend-dot fresh" /> Al día (menos de 24 h)</span>
             <span><i className="legend-dot warning" /> Atrasado (1 a 2 días)</span>
-            <span><i className="legend-dot stale" /> Sin datos (más de 2 días)</span>
+            <span><i className="legend-dot stale" /> Sin datos (más de 2 días o sin mediciones)</span>
           </div>
         </Panel>
 
