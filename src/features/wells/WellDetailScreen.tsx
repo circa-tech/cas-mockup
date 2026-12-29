@@ -608,7 +608,9 @@ export function WellDetailScreen({
               </span>
             </div>
             <p>
-              {[titular ?? "Sin titular", subsector, `último dato ${formatRelativeAge(well.lastUpdate, now).toLocaleLowerCase("es-CL")}`].join(" · ")}
+              {[titular ?? "Sin titular", subsector, Number.isFinite(Date.parse(well.lastUpdate))
+                ? `último dato ${formatRelativeAge(well.lastUpdate, now).toLocaleLowerCase("es-CL")}`
+                : "sin mediciones registradas"].join(" · ")}
             </p>
           </div>
           {(folderUrl || canEditWell || canAddMeasurement || onManageWells) && (

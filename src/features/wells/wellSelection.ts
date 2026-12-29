@@ -10,6 +10,8 @@ export type WellListItem = {
   titular: string | null;
   subsector: string;
   level: WellMetricReading | null;
+  /** False for a registered well that has never reported a measurement. */
+  hasMeasurements: boolean;
 };
 
 const text = (value: string | null | undefined) => value?.trim() || null;
@@ -26,21 +28,82 @@ export const latestLevelReading = (well: WellMapPoint): WellMetricReading | null
   return readings.sort((a, b) => Date.parse(b.measuredAt) - Date.parse(a.measuredAt))[0] ?? null;
 };
 
+/** Only active registry wells with a name and coordinates can be placed on the map. */
+const isListable = (entry: WellRegistryEntry) =>
+  entry.active !== false &&
+  Boolean(text(entry.name)) &&
+  Number.isFinite(entry.lat) &&
+  Number.isFinite(entry.lng);
+
+/** A registered well without measurements: "Sin datos", empty series and no date. */
+const wellWithoutMeasurements = (entry: WellRegistryEntry): WellMapPoint => ({
+  id: entry.id,
+  name: text(entry.name)!,
+  lat: entry.lat,
+  lng: entry.lng,
+  lastUpdate: "",
+  sourceType: entry.telemetryEnabled ? "telemetry" : "manual",
+  status: "stale",
+  provider: text(entry.provider) ?? "Sin proveedor",
+  aquiferSector: text(entry.aquiferSector) ?? "Sin sector",
+  levelSeries: [],
+});
+
+const toItem = (
+  well: WellMapPoint,
+  entry: WellRegistryEntry | undefined,
+  hasMeasurements: boolean,
+): WellListItem => ({
+  well,
+  entry,
+  codigoObra: text(entry?.codigoObra),
+  titular: text(entry?.titularName),
+  subsector: text(entry?.shacSubsector) ?? NO_SUBSECTOR,
+  level: latestLevelReading(well),
+  hasMeasurements,
+});
+
+/**
+ * Every listable registry well, with its measurements when it has them, plus measured
+ * wells missing from the registry (snapshot lag or an inactive CAS) so none disappear.
+ * The registry is the source of truth for name and coordinates.
+ */
 export const buildWellListItems = (
   wells: readonly WellMapPoint[],
   entries: readonly WellRegistryEntry[],
-): WellListItem[] =>
-  wells.map((well) => {
-    const entry = findRegistryEntry(entries, well.id);
-    return {
-      well,
-      entry,
-      codigoObra: text(entry?.codigoObra),
-      titular: text(entry?.titularName),
-      subsector: text(entry?.shacSubsector) ?? NO_SUBSECTOR,
-      level: latestLevelReading(well),
-    };
+): WellListItem[] => {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const matched = new Map<WellMapPoint, WellRegistryEntry>();
+  const used = new Set<WellRegistryEntry>();
+  for (const well of wells) {
+    const entry = byId.get(well.id);
+    if (entry && !used.has(entry)) {
+      matched.set(well, entry);
+      used.add(entry);
+    }
+  }
+  // Older measurement rows carry only the work code.
+  for (const well of wells) {
+    if (matched.has(well)) continue;
+    const entry = entries.find((candidate) => !used.has(candidate) && candidate.codigoObra === well.id);
+    if (entry) {
+      matched.set(well, entry);
+      used.add(entry);
+    }
+  }
+
+  const measured = wells.map((well) => {
+    const entry = matched.get(well);
+    const located = entry && isListable(entry)
+      ? { ...well, name: text(entry.name)!, lat: entry.lat, lng: entry.lng }
+      : well;
+    return toItem(located, entry, true);
   });
+  const unmeasured = entries
+    .filter((entry) => !used.has(entry) && isListable(entry))
+    .map((entry) => toItem(wellWithoutMeasurements(entry), entry, false));
+  return [...measured, ...unmeasured];
+};
 
 const normalize = (value: string) =>
   value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("es-CL");

@@ -970,6 +970,46 @@ const noChanges = (route: { request: () => { postDataJSON: () => { measurements:
   newCount: route.request().postDataJSON().measurements.length, unchangedCount: 0, changedCount: 0, items: [],
 });
 
+test("registered wells without measurements appear in the selection and open an empty record", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  const base = { casId: "cas-1", casCode: "CAS", casName: "CAS", lng: -70.5, active: true };
+  await context.route("**/api/v1/wells/registry/mine", (route) => route.fulfill({ json: [
+    { ...base, id: "well-1", name: "Pozo guardado", codigoObra: "OB-1", lat: -27.3 },
+    { ...base, id: "well-3", name: "Pozo nuevo", codigoObra: "OB-3", lat: -27.4, shacSubsector: "Subsector 4" },
+  ] }));
+  await context.route("**/api/v1/wells/registry/writable", (route) => route.fulfill({ json: [] }));
+  await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ json: { well_id: "well-3", resolution: "native", points: [] } }));
+  await signIn(page, false);
+  await page.getByRole("button", { name: "Pozos", exact: true }).click();
+
+  await expect(page.locator(".well-result-count")).toHaveText("2 de 2 pozos");
+  const row = page.locator("button.well-list-row").filter({ has: page.locator("strong", { hasText: /^Pozo nuevo$/ }) });
+  await expect(row.locator(".status-pill")).toHaveText("Sin datos");
+  await expect(row.locator('[data-label="Nivel"]')).toHaveText("Sin dato");
+  await expect(row.locator('[data-label="Caudal"]')).toHaveText("Sin dato");
+  await expect(page.locator(".leaflet-marker-icon, .leaflet-interactive")).toHaveCount(2);
+
+  await openWell(page, "Pozo nuevo");
+  await expect(page.locator(".well-detail-title p")).toContainText("sin mediciones registradas");
+  await expect(page.locator(".well-detail-title p")).not.toContainText("NaN");
+});
+
+test("a user whose only well has no measurements sees its record instead of an error", async ({ page, context }) => {
+  await mockServices(context, () => false);
+  await context.route("**/api/v1/wells/groundwater-measurements", (route) => route.fulfill({ json: [] }));
+  await context.route("**/api/v1/wells/registry/mine", (route) => route.fulfill({ json: [
+    { id: "well-3", name: "Pozo nuevo", codigoObra: "OB-3", casId: "cas-1", casCode: "CAS", casName: "CAS", lat: -27.4, lng: -70.5, active: true },
+  ] }));
+  await context.route("**/api/v1/wells/registry/writable", (route) => route.fulfill({ json: [] }));
+  await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ json: { well_id: "well-3", resolution: "native", points: [] } }));
+  await signIn(page, false);
+  await page.getByRole("button", { name: "Pozos", exact: true }).click();
+
+  await expect(page.getByRole("heading", { level: 2, name: "Pozo nuevo", exact: true })).toBeVisible();
+  await expect(page.getByText("Sin datos disponibles", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".well-detail-title p")).toContainText("sin mediciones registradas");
+});
+
 test("Excel import validates every row before one atomic submission", async ({ page, context }) => {
   await mockServices(context, () => false);
   const registry = { id: "well-1", name: "Pozo guardado", codigoObra: "OB-1", casId: "cas-1", casCode: "CAS", casName: "CAS", lat: -27.3, lng: -70.5, active: true };
@@ -984,6 +1024,8 @@ test("Excel import validates every row before one atomic submission", async ({ p
   });
   await signIn(page, false);
   await page.getByRole("button", { name: "Pozos", exact: true }).click();
+  // "Otro pozo" has no measurements but is registered, so the selection lists both wells.
+  await openWell(page, "Pozo guardado");
   await page.getByRole("button", { name: "Agregar medición", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Carga CSV", exact: true })).toHaveCount(0);
   const wellSelect = page.getByLabel("Pozo para la carga", { exact: true });
@@ -1426,7 +1468,7 @@ test("Excel validation download maps server rows and clears after source changes
   expect(marked.getCell("E8").value).toBe("Segunda");
   expect(JSON.stringify(marked.getCell("G1").note)).toContain("60 errores");
   expect(annotated.getWorksheet("Revisión de validación CAS")!.getCell("B3").text).toContain("60 errores");
-    await openWell(page, "Pozo 2");
+    await openWell(page, "Otro pozo");
   await page.getByRole("button", { name: "Agregar medición", exact: true }).click();
   await expect(wellSelect).toHaveValue("well-2");
   await expect(page.getByRole("button", { name: "Descargar Excel con observaciones", exact: true })).toHaveCount(0);
@@ -1445,7 +1487,7 @@ test("Excel validation download maps server rows and clears after source changes
   await page.getByRole("button", { name: "Cargar mediciones", exact: true }).click();
   await expect.poll(() => Boolean(releaseLateError)).toBe(true);
   await expect(page.getByLabel("Pozo para la carga", { exact: true })).toBeDisabled();
-    await openWell(page, "Pozo 1");
+    await openWell(page, "Pozo guardado");
   await page.getByRole("button", { name: "Agregar medición", exact: true }).click();
   const lateResponse = page.waitForResponse((response) => batchUrl.test(response.url()));
   await releaseLateError!();

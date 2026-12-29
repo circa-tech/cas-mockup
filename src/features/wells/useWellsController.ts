@@ -349,7 +349,8 @@ export function useWellsController({
     ? "idle"
     : measurementsQuery.isPending
       ? "loading"
-      : (measurementsQuery.isError && !measurementsQuery.data) || wellState.length === 0
+      // An empty answer is not an error: registered wells without data still show up.
+      : measurementsQuery.isError && !measurementsQuery.data
         ? "error"
         : "ready";
   const wellsErrorMessage = (measurementsQuery.isError && !measurementsQuery.data)
