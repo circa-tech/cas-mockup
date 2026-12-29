@@ -1,5 +1,5 @@
 import { normalizeTitularRut, invalidTitularRutMessage } from "./titular";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getFreshnessStatus, staleThresholdDaysDefault, wellMapPoints } from "../../data/mockupData";
 import { queryKeys } from "../../lib/queryKeys";
@@ -323,6 +323,7 @@ export function useWellsController({
     enabled: hasAuthenticatedApiSession,
     staleTime: 2 * 60 * 1000,
   });
+  const queryClient = useQueryClient();
   const capabilitiesQuery = useQuery({
     queryKey: queryKeys.wells.capabilities(authIdToken),
     queryFn: () => fetchWellsAdminStatus(authIdToken!),
@@ -434,6 +435,8 @@ export function useWellsController({
     try {
       const created = await createWellRegistryEntry(authIdToken, result.payload, diagnosticId);
       await registryQuery.refetch().catch(() => undefined);
+      // The creator can record measurements in the new well right away.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.wells.writable(authIdToken) });
       setWellRegistryForm((previous) => ({
         ...emptyWellRegistryForm(),
         casId: previous.casId,

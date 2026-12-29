@@ -101,7 +101,7 @@ export function WellWritersPanel({
     if (firebaseUid === authUid && !(await confirm({
       title: "¿Quitar tu propio acceso?",
       description: canManageCas
-        ? "Perderás el permiso para cargar datos en este pozo. Podrás seguir administrando sus accesos."
+        ? "Dejarás de figurar en esta lista. Como administrador general, podrás seguir cargando mediciones en este pozo."
         : "Perderás el permiso para cargar datos y gestionar usuarios de este pozo.",
       confirmLabel: "Quitar acceso",
       destructive: true,
@@ -130,7 +130,7 @@ export function WellWritersPanel({
         <span className="well-admin-intro-icon" aria-hidden="true"><UsersRound size={22} /></span>
         <div>
           <h4>Accesos de carga</h4>
-          <p>Administra quién puede subir mediciones a cada pozo.</p>
+          <p>Administra quién puede subir mediciones a cada pozo. Los administradores generales pueden hacerlo en todos, sin asignación.</p>
         </div>
       </div>
 

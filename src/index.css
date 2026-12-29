@@ -1326,6 +1326,11 @@ select:focus-visible {
   color: hsl(34 64% 44%);
 }
 
+.measurement-empty-notice .well-action {
+  grid-column: 2;
+  justify-self: start;
+}
+
 .manual-entry-form label {
   display: grid;
   gap: 6px;

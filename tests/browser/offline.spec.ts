@@ -133,6 +133,45 @@ async function openWell(page: Page, name: string) {
   await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
 }
 
+test("a general admin adds measurements to a well without an assignment", async ({ page, context }) => {
+  const admin = { ...alice, role: "general_admin" };
+  await mockServices(context, () => false, false, false, () => admin);
+  await context.route("**/api/v1/wells/admin/me", (route) => route.fulfill({ json: { canViewWells: true, canAddMeasurements: true, canCreateWells: true, canManageWells: true, canManageCas: true } }));
+  await context.route("**/api/v1/wells/registry", (route) => route.fulfill({ json: [
+    { id: "well-new", name: "1-E", lat: -27.5, lng: -70.2, codigoObra: "OB-0302-538", casCode: "CAS", active: true, waterRights: [], ownerContacts: [] },
+  ] }));
+  await context.route("**/api/v1/wells/groundwater-measurements/history?**", (route) => route.fulfill({ status: 404, json: { detail: "Well history not found" } }));
+  let writable: "error" | "none" | "all" = "error";
+  await context.route("**/api/v1/wells/registry/writable", (route) => writable === "error"
+    ? route.fulfill({ status: 500, json: { detail: "error" } })
+    : route.fulfill({ json: writable === "all" ? ["well-new"] : [] }));
+  await signIn(page, false, admin);
+  await page.getByRole("button", { name: "Pozos", exact: true }).click();
+
+  const add = page.getByRole("button", { name: "Agregar medición", exact: true });
+  const unassigned = page.getByText(/No tienes pozos asignados/);
+  await add.click();
+  // A failed or pending request is never reported as "no assigned wells".
+  await expect(page.getByText(/No pudimos cargar tus pozos/)).toBeVisible({ timeout: 15_000 });
+  await expect(unassigned).toHaveCount(0);
+  writable = "none";
+  await page.getByRole("button", { name: "Reintentar", exact: true }).click();
+  await expect(unassigned).toBeVisible();
+
+  // Opening the screen again asks for current permissions instead of using the cached ones.
+  await page.getByRole("link", { name: "Todos los pozos", exact: true }).click();
+  writable = "all";
+  await add.click();
+  await expect(page.getByLabel("Pozo para la carga").locator("option", { hasText: "1-E" })).toHaveCount(1);
+  await expect(unassigned).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Todos los pozos", exact: true }).click();
+  await openWell(page, "1-E");
+  await add.click();
+  await expect(page.getByLabel("Pozo para la carga")).toHaveValue("well-new");
+  await expect(page.locator(".measurement-entry-form select").first()).toHaveValue("well-new");
+});
+
 test("well selection searches, filters, and links each record by URL", async ({ page, context }) => {
   await mockServices(context, () => false);
   await context.route("**/api/v1/wells/admin/me", (route) => route.fulfill({ json: { canViewWells: true, canAddMeasurements: true, canCreateWells: true, canManageWells: true, canManageCas: false } }));

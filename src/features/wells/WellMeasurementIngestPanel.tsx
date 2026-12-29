@@ -21,6 +21,9 @@ import type { WellMeasurementFormState } from "./wellsView.types";
 import type { PendingMeasurementOverwrite } from "./measurementOverwrite";
 import { MeasurementRecorderPicker, useMeasurementRecorderDirectory } from "./MeasurementRecorderPicker";
 
+/** Loading state of the wells where the user can record measurements. */
+export type MeasurementWellsStatus = "loading" | "error" | "ready";
+
 const suggestedWaterLevelCondition = (isOperating: string) => {
   if (isOperating === "true") return "dynamic";
   if (isOperating === "false") return "static";
@@ -33,6 +36,8 @@ export function WellMeasurementIngestPanel({
   excelMessage,
   excelStatus,
   entries,
+  entriesStatus,
+  onRetryEntries,
   form,
   initialUploadWellId = "",
   individualStatus,
@@ -50,6 +55,8 @@ export function WellMeasurementIngestPanel({
   excelMessage: string | null;
   excelStatus: RemoteLoadStatus;
   entries: WellRegistryEntry[];
+  entriesStatus: MeasurementWellsStatus;
+  onRetryEntries: () => void;
   form: WellMeasurementFormState;
   initialUploadWellId?: string;
   individualStatus: RemoteLoadStatus;
@@ -106,8 +113,15 @@ export function WellMeasurementIngestPanel({
             <div className="measurement-empty-notice" role="status">
               <CircleAlert aria-hidden="true" size={18} strokeWidth={2} />
               <span>
-                No tienes pozos asignados para cargar mediciones.
+                {entriesStatus === "loading"
+                  ? "Cargando los pozos donde puedes agregar mediciones…"
+                  : entriesStatus === "error"
+                    ? "No pudimos cargar tus pozos. Revisa tu conexión e intenta nuevamente."
+                    : "No tienes pozos asignados para cargar mediciones. Pide acceso a un administrador general."}
               </span>
+              {entriesStatus === "error" && (
+                <button type="button" className="well-action" onClick={onRetryEntries}>Reintentar</button>
+              )}
             </div>
           )}
 
