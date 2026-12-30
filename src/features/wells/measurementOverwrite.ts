@@ -18,7 +18,7 @@ export type PendingMeasurementOverwrite = {
 
 const fieldLabels: Record<string, string> = {
   userRut: "RUT de quien mide", flowRate: "Caudal", waterTableDepth: "Nivel", totalizer: "Lectura Volumen",
-  pressure: "Presión", ph: "pH", conductivity: "Conductividad", isOperating: "En operación", observations: "Observaciones",
+  pressure: "Presión (bar)", ph: "pH", conductivity: "Conductividad (µS/cm)", isOperating: "En operación", observations: "Observaciones",
   qualitySampledAt: "Fecha-Hora calidad de agua",
 };
 const levelLabels: Record<string, string> = { dynamic: "ND", static: "NE", unknown: "Nivel desconocido" };

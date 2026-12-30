@@ -20,3 +20,11 @@ export const measurementNumberOutOfRange = (value: string, maximum: number, incl
   if (whole !== limit) return whole > limit;
   return !inclusive || /[1-9]/.test(fraction);
 };
+/** Groundwater below this (µS/cm) is unlikely: usually mS/cm, or a dot typed as thousands separator. */
+const MIN_USUAL_CONDUCTIVITY = 50;
+/** Text asking to review an unusually low conductivity in µS/cm, or null when it looks normal. */
+export const lowConductivityWarning = (value: string): string | null => {
+  const normalized = normalizeMeasurementNumber(value);
+  if (normalized === null || Number(normalized) >= MIN_USUAL_CONDUCTIVITY) return null;
+  return `La conductividad es ${normalized.replace(".", ",")} µS/cm, muy baja para un pozo. Revisa que no esté en mS/cm y escríbela sin separador de miles, por ejemplo 1877.`;
+};

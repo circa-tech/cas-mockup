@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parentWellsRoute, readWellsRoute, wellsRouteHash, type WellsRoute } from "../src/features/wells/wellsNavigation.ts";
-import { buildWellListItems, filterWellListItems, groupBySubsector, NO_SUBSECTOR, subsectorOptions } from "../src/features/wells/wellSelection.ts";
+import { buildWellListItems, casOptions, filterWellListItems, groupBySubsector, NO_CAS, NO_SUBSECTOR, subsectorOptions } from "../src/features/wells/wellSelection.ts";
 import { missingFieldCount, wellRecordGroups } from "../src/features/wells/wellRecordFields.ts";
 import type { WellMapPoint } from "../src/data/mockupData.ts";
 import type { WellRegistryEntry } from "../src/services/wellsApi.ts";
@@ -65,6 +65,22 @@ test("search covers name, titular and work code, and combines with the subsector
   assert.deepEqual(subsectorOptions(items), ["Subsector 3", "Subsector 10", NO_SUBSECTOR]);
   assert.deepEqual(groupBySubsector(items).map((group) => [group.name, group.items.length]),
     [["Subsector 3", 1], ["Subsector 10", 1], [NO_SUBSECTOR, 1]]);
+});
+
+test("the CAS filter combines with subsector and search", () => {
+  const items = buildWellListItems([point("orphan", "Pozo huérfano")], [
+    entry("w1", { name: "Pozo A", casName: "CAS Norte", shacSubsector: "Subsector 3" }),
+    entry("w2", { name: "Pozo B", casName: "CAS Norte", shacSubsector: "Subsector 4" }),
+    entry("w3", { name: "Pozo C", casName: "CAS Bajo", shacSubsector: "Subsector 3" }),
+    entry("w4", { name: "Pozo D", casName: " ", casCode: "CASUB" }),
+  ]);
+  const names = (query: string, subsectors: string[], cas: string[]) =>
+    filterWellListItems(items, query, subsectors, cas).map((item) => item.well.name);
+  assert.deepEqual(casOptions(items), ["CAS Bajo", "CAS Norte", "CASUB", NO_CAS]);
+  assert.deepEqual(names("", [], ["CAS Norte"]), ["Pozo A", "Pozo B"]);
+  assert.deepEqual(names("", [], ["CAS Bajo", NO_CAS]), ["Pozo huérfano", "Pozo C"]);
+  assert.deepEqual(names("", ["Subsector 3"], ["CAS Norte"]), ["Pozo A"]);
+  assert.deepEqual(names("pozo b", ["Subsector 3"], ["CAS Norte"]), []);
 });
 
 test("registered wells without measurements are listed, and no well is lost or repeated", () => {

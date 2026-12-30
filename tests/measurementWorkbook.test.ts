@@ -315,7 +315,7 @@ test("very long invalid values remain intact while correction notes fit in an Ex
 test("v2 template follows the well sheet: date parts, NE and ND, unchanged example ignored", async () => {
   const workbook = await createMeasurementTemplate(wells[0], now);
   const sheet = workbook.getWorksheet("Mediciones")!;
-  assert.deepEqual((sheet.getRow(1).values as unknown[]).slice(1), ["Año *", "Mes *", "Día *", "Hora", "NE (m)", "ND (m)", "Q (l/s)", "Lectura Volumen (m3)", "Rut de quien mide *", "Fecha-Hora calidad de agua", "pH", "Conductividad (mS/cm)", "En operación", "Observaciones", "Presión (bar)"]);
+  assert.deepEqual((sheet.getRow(1).values as unknown[]).slice(1), ["Año *", "Mes *", "Día *", "Hora", "NE (m)", "ND (m)", "Q (l/s)", "Lectura Volumen (m3)", "Rut de quien mide *", "Fecha-Hora calidad de agua", "pH", "Conductividad (µS/cm)", "En operación", "Observaciones", "Presión (bar)"]);
   assert.match(workbook.getWorksheet("Instrucciones")!.getCell("A3").text, /pozo Pozo Norte/);
   const reopened = await readWorkbook(new Uint8Array(await writeWorkbook(workbook)).buffer);
   assert.throws(() => parseMeasurementWorkbook(reopened, wells, "a", now), /ejemplo sin modificar se ignora/);
@@ -328,7 +328,7 @@ test("v2 template follows the well sheet: date parts, NE and ND, unchanged examp
   assert.equal(payload.waterTableDepth, null);
   assert.equal(payload.waterLevelCondition, null);
   assert.equal(payload.totalizer, "1250");
-  assert.equal(payload.conductivity, "1.25");
+  assert.equal(payload.conductivity, "1250");
 });
 
 /** A well's own workbook as field staff keep it (sheet «Hoja2» among others). */
@@ -343,7 +343,7 @@ const wellWorkbook = async (rows: unknown[][]) => {
   return { workbook, sheet };
 };
 const visit = (overrides: Record<number, unknown> = {}) => {
-  const row: unknown[] = [2025, 9, 15, new Date(Date.UTC(1899, 11, 30, 10, 30)), 3.2, 3.97, 47.21, 3644518, { formula: "H3-H2" }, { formula: "I3" }, "11.111.111-1", new Date("2025-09-15T14:55:00Z"), 7.02, 1.29, "Si", null];
+  const row: unknown[] = [2025, 9, 15, new Date(Date.UTC(1899, 11, 30, 10, 30)), 3.2, 3.97, 47.21, 3644518, { formula: "H3-H2" }, { formula: "I3" }, "11.111.111-1", new Date("2025-09-15T14:55:00Z"), 7.02, 1290, "Si", null];
   for (const [index, value] of Object.entries(overrides)) row[Number(index)] = value;
   return row;
 };
@@ -367,10 +367,38 @@ test("a well's own workbook is found by its headers; month-only rows, merged yea
   assert.equal(payloads[0].userRut, "11111111-1");
 });
 
-test("well workbooks: µS/cm conductivity, invalid dates and rows without data are rejected", async () => {
+test("conductivity is stored in µS/cm: older mS/cm sheets are converted, other headers are kept as typed", async () => {
+  const read = async (header: string, value: unknown) => {
+    const { workbook, sheet } = await wellWorkbook([visit({ 13: value })]);
+    sheet.getCell("N1").value = header;
+    return parseMeasurementWorkbook(workbook, wells, "a", now).payloads[0].conductivity;
+  };
+  assert.equal(await read("Conductividad (µS/cm)", 1877), "1877");
+  assert.equal(await read("Conductividad (\u03bcS/cm)", 1877), "1877");
+  assert.equal(await read("Conductividad (uS/cm)", 1877), "1877");
+  assert.equal(await read("Conductividad", 1877), "1877");
+  assert.equal(await read("Conductividad (mS/cm)", 1.877), "1877");
+  assert.equal(await read("Conductividad (mS/cm)", "1,8775"), "1877.5");
+  assert.equal(await read("Conductividad (mS/cm)", 100), "100000");
+  await assert.rejects(read("Conductividad (mS/cm)", 1877), /columna está en mS\/cm/);
+  await assert.rejects(read("Conductividad (µS/cm)", 100001), /supera 100\.000/);
+});
+
+test("an unusually low conductivity is a warning, after converting mS/cm", async () => {
+  const { workbook, sheet } = await wellWorkbook([visit({ 13: 1.29 }), visit({ 2: 16, 13: 50 }), visit({ 2: 17, 13: null })]);
+  const { payloads, warnings } = parseMeasurementWorkbook(workbook, wells, "a", now);
+  assert.equal(payloads[0].conductivity, "1.29", "the value is uploaded as typed once confirmed");
+  assert.deepEqual(warnings.map((warning) => [warning.row, warning.column]), [[2, "Conductividad"]]);
+  assert.match(warnings[0].message, /1,29 µS\/cm, muy baja/);
+  sheet.getCell("N1").value = "Conductividad (mS/cm)";
+  sheet.getCell("N3").value = 0.05;
+  assert.deepEqual(parseMeasurementWorkbook(workbook, wells, "a", now).warnings, []);
+});
+
+test("well workbooks: out-of-range conductivity, invalid dates and rows without data are rejected", async () => {
   const { workbook } = await wellWorkbook([
     visit({ 2: 19, 4: null, 5: null, 6: null, 7: 0, 12: null, 13: null, 14: null }),
-    visit({ 2: 16, 13: 1290 }),
+    visit({ 2: 16, 13: 129000 }),
     visit({ 1: 2, 2: 30 }),
     visit({ 2: 17, 3: "25:00" }),
     visit({ 2: 18, 4: null, 5: null }),

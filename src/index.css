@@ -5334,8 +5334,8 @@ body {
 .well-search { display: flex; flex: 1 1 320px; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid #c9d3de; border-radius: 8px; background: #fff; color: var(--muted); }
 .well-search:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(31, 110, 173, .15); }
 .well-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 15px; }
-.well-subsector-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.well-subsector-filter > span { color: var(--muted); font-size: 13px; font-weight: 600; }
+.well-chip-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.well-chip-filter > span { color: var(--muted); font-size: 13px; font-weight: 600; }
 .well-chip { min-height: 36px; padding: 0 12px; border: 1px solid #c9d3de; border-radius: 999px; background: #fff; color: #33475c; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
 .well-chip[aria-pressed="true"] { border-color: #7fb3dc; background: #e8f3fc; color: #174f7d; font-weight: 600; }
 .well-clear-filter { min-height: 36px; padding: 0 8px; border: 0; background: none; color: var(--blue); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }

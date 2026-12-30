@@ -65,13 +65,13 @@ type ChartVariable = {
   zeroBased: boolean;
 };
 
-// Units of pressure, pH, conductivity and totalizer vary between wells, so they are not shown.
+// The totalizer unit varies between wells, so it is not shown.
 const chartVariables: ChartVariable[] = [
   { value: "waterTableDepth", label: "Nivel freático", name: "nivel freático", unit: "m", color: "#0072B2", zeroBased: true },
   { value: "flowRate", label: "Caudal", name: "caudal", unit: "L/s", color: "#007A59", zeroBased: true },
-  { value: "pressure", label: "Presión", name: "presión", unit: "", color: "#8E44AD", zeroBased: false },
+  { value: "pressure", label: "Presión", name: "presión", unit: "bar", color: "#8E44AD", zeroBased: false },
   { value: "ph", label: "pH", name: "pH", unit: "", color: "#C2185B", zeroBased: false },
-  { value: "conductivity", label: "Conductividad", name: "conductividad", unit: "", color: "#8D6E00", zeroBased: false },
+  { value: "conductivity", label: "Conductividad", name: "conductividad", unit: "µS/cm", color: "#8D6E00", zeroBased: false },
   { value: "totalizer", label: "Totalizador", name: "totalizador", unit: "", color: "#00838F", zeroBased: false },
 ];
 

@@ -185,7 +185,7 @@ test("well selection searches, filters, and links each record by URL", async ({ 
     names.map((name, index) => ({ wellId: `well-${index + 1}`, name, lat: -27.3 - index / 10, lng: -70.5,
       groundwaterMeasurement: { measurementDate: "2026-10-09", measurementTime: "12:00:00", waterTableDepth: 22, source: "manual" } })),
   }));
-  const registry = names.map((name, index) => ({ id: `well-${index + 1}`, name, codigoObra: `OB-${index + 1}`, casId: "cas-1", casCode: "CAS", casName: "CAS",
+  const registry = names.map((name, index) => ({ id: `well-${index + 1}`, name, codigoObra: `OB-${index + 1}`, casId: index === 2 ? "cas-2" : "cas-1", casCode: "CAS", casName: index === 2 ? "CAS Bajo" : "CAS Norte",
     lat: -27.3 - index / 10, lng: -70.5, active: true, titularName: index === 0 ? "Agrícola Ejemplo" : null, shacSubsector: index === 2 ? null : `Subsector ${index + 3}`, pumpDepth: index === 0 ? 68 : null }));
   await context.route("**/api/v1/wells/registry/mine", (route) => route.fulfill({ json: registry }));
   await context.route("**/api/v1/wells/registry/writable", (route) => route.fulfill({ json: ["well-1"] }));
@@ -214,6 +214,17 @@ test("well selection searches, filters, and links each record by URL", async ({ 
   await expect(count).toHaveText("2 de 3 pozos");
   await expect(markers).toHaveCount(2);
   await page.getByRole("button", { name: "Limpiar", exact: true }).click();
+  await expect(count).toHaveText("3 de 3 pozos");
+  const casFilter = page.getByRole("group", { name: "Filtrar por CAS" });
+  await casFilter.getByRole("button", { name: "CAS Norte", exact: true }).click();
+  await expect(count).toHaveText("2 de 3 pozos");
+  await expect(rows).toHaveCount(2);
+  await expect(markers).toHaveCount(2);
+  await page.getByRole("button", { name: "Subsector 4", exact: true }).click();
+  await expect(count).toHaveText("1 de 3 pozos");
+  await page.screenshot({ path: "test-results/well-cas-filter.png", fullPage: true, animations: "disabled" });
+  await page.getByRole("button", { name: "Subsector 4", exact: true }).click();
+  await casFilter.getByRole("button", { name: "Limpiar", exact: true }).click();
   await expect(count).toHaveText("3 de 3 pozos");
 
   await openWell(page, "Los Loros");
@@ -1189,8 +1200,8 @@ test("Excel import validates every row before one atomic submission", async ({ p
   // Headers are tolerated when users change only capitalization/accents/asterisks.
   sheet.getCell("G1").value = "  q (L/S)  ";
   const time = (hours: number, minutes: number) => new Date(Date.UTC(1899, 11, 30, hours, minutes));
-  sheet.getRow(3).values = [2026, 1, 1, time(10, 30), null, 10, "bad", 123, "12.345.678-5", null, 20, 1.2, "No", "Primera"];
-  sheet.getRow(4).values = [2026, 1, 1, time(11, 30), 20, null, "0,00001", 124, "12.345.678-5", null, 7, 1.2, "Sí", "Segunda"];
+  sheet.getRow(3).values = [2026, 1, 1, time(10, 30), null, 10, "bad", 123, "12.345.678-5", null, 20, 1200, "No", "Primera"];
+  sheet.getRow(4).values = [2026, 1, 1, time(11, 30), 20, null, "0,00001", 124, "12.345.678-5", null, 7, 1200, "Sí", "Segunda"];
   await upload.setInputFiles({ name: "mediciones.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(await workbook.xlsx.writeBuffer()) });
   await page.getByRole("button", { name: "Cargar mediciones", exact: true }).click();
   const feedback = page.locator(".csv-upload-box [role=alert]");
@@ -2038,7 +2049,16 @@ test("manual recorder directory shares entries and remembers each signed-in user
   await page.getByRole("combobox", { name: /^Pozo \*/ }).selectOption(entry.id);
   await page.getByLabel("Caudal", { exact: true }).fill("2.5");
   await page.getByLabel("Totalizador", { exact: true }).fill("100");
+  const conductivity = page.getByLabel("Conductividad (µS/cm)", { exact: true });
+  await conductivity.fill("1.877");
   await saveMeasurement.click();
+  const lowConductivity = page.getByRole("dialog", { name: "Revisa la conductividad" });
+  await expect(lowConductivity).toContainText("1,877 µS/cm, muy baja");
+  await lowConductivity.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(conductivity).toHaveValue("1.877");
+  expect(submittedRut).toBeUndefined();
+  await saveMeasurement.click();
+  await lowConductivity.getByRole("button", { name: "Guardar de todos modos", exact: true }).click();
   await expect.poll(() => submittedRut).toBe("12345678-5");
 
   await page.getByRole("button", { name: "Cerrar sesión", exact: true }).click();

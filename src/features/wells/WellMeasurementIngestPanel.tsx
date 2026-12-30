@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { Panel } from "../../components/Panel";
+import { useConfirmationDialog } from "../../components/useConfirmationDialog";
 import {
   downloadMeasurementTemplate,
   downloadMeasurementValidationWorkbook,
@@ -18,6 +19,7 @@ import type { RemoteLoadStatus } from "../../types/remote";
 
 
 import type { WellMeasurementFormState } from "./wellsView.types";
+import { lowConductivityWarning } from "./measurementNumbers";
 import type { PendingMeasurementOverwrite } from "./measurementOverwrite";
 import { MeasurementRecorderPicker, useMeasurementRecorderDirectory } from "./MeasurementRecorderPicker";
 
@@ -69,6 +71,7 @@ export function WellMeasurementIngestPanel({
   onExcelUpload: (file: File, uploadWellId: string) => Promise<boolean>;
   onSubmit: (event: FormEvent<HTMLFormElement>, userRut: string) => void;
 }) {
+  const { confirm, confirmationDialog } = useConfirmationDialog();
   const hasRegistryEntries = entries.length > 0;
   const directory = useMeasurementRecorderDirectory(authIdToken, authUid, hasRegistryEntries);
   const isMeasurementOperationLoading =
@@ -93,14 +96,16 @@ export function WellMeasurementIngestPanel({
 
   return (
     <div className="measurement-upload-grid">
+      {confirmationDialog}
       <Panel
         title="Medición individual"
       >
-        <form className="manual-entry-form measurement-entry-form" onSubmit={(event) => {
+        <form className="manual-entry-form measurement-entry-form" onSubmit={async (event) => {
           event.preventDefault();
-          if (directory.selectedRecorder && !isMeasurementOperationLoading) {
-            onSubmit(event, directory.selectedRecorder.rut);
-          }
+          if (!directory.selectedRecorder || isMeasurementOperationLoading) return;
+          const warning = lowConductivityWarning(form.conductivity);
+          if (warning && !(await confirm({ title: "Revisa la conductividad", description: warning, confirmLabel: "Guardar de todos modos" }))) return;
+          onSubmit(event, directory.selectedRecorder.rut);
         }}>
           <div className="well-admin-intro">
             <span className="well-admin-intro-icon" aria-hidden="true"><ClipboardPlus size={22} /></span>
@@ -194,7 +199,7 @@ export function WellMeasurementIngestPanel({
 
           <div className="manual-two-col">
             <label>
-              <span>Presion</span>
+              <span>Presión (bar)</span>
               <input
                 type="number"
                 min="0"
@@ -218,7 +223,7 @@ export function WellMeasurementIngestPanel({
 
           <div className="manual-two-col">
             <label>
-              <span>Conductividad</span>
+              <span>Conductividad (µS/cm)</span>
               <input
                 type="number"
                 min="0"
