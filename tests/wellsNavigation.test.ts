@@ -77,6 +77,9 @@ test("the CAS filter combines with subsector and search", () => {
   const names = (query: string, subsectors: string[], cas: string[]) =>
     filterWellListItems(items, query, subsectors, cas).map((item) => item.well.name);
   assert.deepEqual(casOptions(items), ["CAS Bajo", "CAS Norte", "CASUB", NO_CAS]);
+  assert.deepEqual(subsectorOptions(items, ["CAS Norte"]), ["Subsector 3", "Subsector 4"]);
+  assert.deepEqual(subsectorOptions(items, ["CAS Bajo"]), ["Subsector 3"]);
+  assert.deepEqual(subsectorOptions(items, ["CAS Bajo", "CASUB"]), ["Subsector 3", NO_SUBSECTOR]);
   assert.deepEqual(names("", [], ["CAS Norte"]), ["Pozo A", "Pozo B"]);
   assert.deepEqual(names("", [], ["CAS Bajo", NO_CAS]), ["Pozo huérfano", "Pozo C"]);
   assert.deepEqual(names("", ["Subsector 3"], ["CAS Norte"]), ["Pozo A"]);

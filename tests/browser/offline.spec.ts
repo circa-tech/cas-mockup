@@ -223,8 +223,16 @@ test("well selection searches, filters, and links each record by URL", async ({ 
   await page.getByRole("button", { name: "Subsector 4", exact: true }).click();
   await expect(count).toHaveText("1 de 3 pozos");
   await page.screenshot({ path: "test-results/well-cas-filter.png", fullPage: true, animations: "disabled" });
-  await page.getByRole("button", { name: "Subsector 4", exact: true }).click();
+  // Only the subsectors of the chosen CAS are offered, and unavailable ones are deselected.
+  const subsectorChips = page.getByRole("group", { name: "Filtrar por subsector" }).locator(".well-chip");
+  await expect(subsectorChips).toHaveText(["Subsector 3", "Subsector 4"]);
+  await casFilter.getByRole("button", { name: "CAS Sector 4 Mal Paso-Copiapó", exact: true }).click();
+  await expect(subsectorChips).toHaveText(["Subsector 3", "Subsector 4", "Sin subsector"]);
+  await casFilter.getByRole("button", { name: "CAS Sector 2 Embalse Lautaro - La Puerta", exact: true }).click();
+  await expect(subsectorChips).toHaveText(["Sin subsector"]);
+  await expect(count).toHaveText("1 de 3 pozos");
   await casFilter.getByRole("button", { name: "Limpiar", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Subsector 4", exact: true })).toHaveAttribute("aria-pressed", "false");
   await expect(count).toHaveText("3 de 3 pozos");
 
   await openWell(page, "Los Loros");

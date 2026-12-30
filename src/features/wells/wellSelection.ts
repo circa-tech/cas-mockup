@@ -133,8 +133,10 @@ export const filterWellListItems = (
 const sortedNames = (names: readonly string[], missing: string) =>
   [...new Set(names)].sort((a, b) => a === missing ? 1 : b === missing ? -1 : naturalCompare(a, b));
 
-export const subsectorOptions = (items: readonly WellListItem[]) =>
-  sortedNames(items.map((item) => item.subsector), NO_SUBSECTOR);
+/** Subsectors with wells in the chosen CAS (none chosen: all). */
+export const subsectorOptions = (items: readonly WellListItem[], casNames: readonly string[] = []) =>
+  sortedNames(items.filter((item) => casNames.length === 0 || casNames.includes(item.cas))
+    .map((item) => item.subsector), NO_SUBSECTOR);
 
 export const casOptions = (items: readonly WellListItem[]) =>
   sortedNames(items.map((item) => item.cas), NO_CAS);
