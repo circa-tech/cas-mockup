@@ -8,6 +8,7 @@ import {
   casOptions,
   filterWellListItems,
   groupBySubsector,
+  shortCasName,
   subsectorOptions,
   type WellListItem,
 } from "./wellSelection";
@@ -20,14 +21,15 @@ export const shortStatusLabel: Record<GeoPointStatus, string> = {
 
 const decimal = new Intl.NumberFormat("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** Multiple-choice filter; hidden when there is nothing to choose between. */
-function ChipFilter({ label, onChange, options, selected }: {
+/** Multiple-choice filter. */
+function ChipFilter({ label, onChange, optionLabel = (name) => name, options, selected }: {
   label: string;
+  /** Shorter text for a button; the full name stays in its tooltip. */
+  optionLabel?: (name: string) => string;
   onChange: (names: string[]) => void;
   options: string[];
   selected: string[];
 }) {
-  if (options.length < 2) return null;
   return (
     <div className="well-chip-filter" role="group" aria-label={`Filtrar por ${label === "CAS" ? label : label.toLowerCase()}`}>
       <span>{label}</span>
@@ -36,10 +38,11 @@ function ChipFilter({ label, onChange, options, selected }: {
           key={name}
           type="button"
           className="well-chip"
+          title={optionLabel(name) === name ? undefined : name}
           aria-pressed={selected.includes(name)}
           onClick={() => onChange(selected.includes(name) ? selected.filter((item) => item !== name) : [...selected, name])}
         >
-          {name}
+          {optionLabel(name)}
         </button>
       ))}
       {selected.length > 0 && (
@@ -71,10 +74,17 @@ export function WellsSelectionScreen({
   const [query, setQuery] = useState("");
   const [subsectors, setSubsectors] = useState<string[]>([]);
   const [casNames, setCasNames] = useState<string[]>([]);
-  const allSubsectors = useMemo(() => subsectorOptions(items), [items]);
-  const activeSubsectors = subsectors.filter((name) => allSubsectors.includes(name));
   const allCas = useMemo(() => casOptions(items), [items]);
   const activeCas = casNames.filter((name) => allCas.includes(name));
+  const allSubsectors = useMemo(() => subsectorOptions(items), [items]);
+  const availableSubsectors = subsectorOptions(items, activeCas);
+  const activeSubsectors = subsectors.filter((name) => availableSubsectors.includes(name));
+  const changeCas = (names: string[]) => {
+    setCasNames(names);
+    // Forget subsectors the new CAS do not have, so they do not come back selected later.
+    const available = subsectorOptions(items, names);
+    setSubsectors((current) => current.filter((name) => available.includes(name)));
+  };
   const visible = filterWellListItems(items, query, activeSubsectors, activeCas);
   const groups = groupBySubsector(visible);
   const mapPoints = visible.map(({ well }) => ({
@@ -124,8 +134,12 @@ export function WellsSelectionScreen({
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
-        <ChipFilter label="CAS" options={allCas} selected={activeCas} onChange={setCasNames} />
-        <ChipFilter label="Subsector" options={allSubsectors} selected={activeSubsectors} onChange={setSubsectors} />
+        {allCas.length > 1 && (
+          <ChipFilter label="CAS" optionLabel={shortCasName} options={allCas} selected={activeCas} onChange={changeCas} />
+        )}
+        {allSubsectors.length > 1 && (
+          <ChipFilter label="Subsector" options={availableSubsectors} selected={activeSubsectors} onChange={setSubsectors} />
+        )}
         <p className="well-result-count" role="status">
           {visible.length} de {items.length} {items.length === 1 ? "pozo" : "pozos"}
         </p>
