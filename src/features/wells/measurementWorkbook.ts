@@ -1,4 +1,4 @@
-import { normalizeMeasurementNumber, measurementNumberOutOfRange } from "./measurementNumbers";
+import { lowConductivityWarning, measurementNumberOutOfRange, normalizeMeasurementNumber } from "./measurementNumbers";
 import type { IngestWellMeasurementPayload, WellRegistryEntry } from "../../services/wellsApi";
 import { chileTimeZone, dateInChile, toZonedDateTimeIso } from "../../utils/date";
 import { createWorkbook, downloadWorkbook, readWorkbook, writeWorkbook, type CellValue, type Workbook, type Worksheet } from "../../utils/workbook";
@@ -7,8 +7,8 @@ import type { DataValidation } from "exceljs";
 const MAX_ROWS = 1000;
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_EXPANDED_BYTES = 32 * 1024 * 1024;
-/** Conductivity is stored in mS/cm; groundwater above this is almost surely typed in µS/cm. */
-const MAX_CONDUCTIVITY_MS_CM = 100;
+/** Conductivity is stored in µS/cm. Templates before CIRCA-231 asked for mS/cm and are converted on upload. */
+const MAX_CONDUCTIVITY_US_CM = 100_000;
 /** A water sample this far from its visit is probably a typo (often the year): ask to confirm. */
 const MAX_SAMPLE_DISTANCE_DAYS = 60;
 type Well = Pick<WellRegistryEntry, "id" | "name" | "codigoObra">;
@@ -51,7 +51,7 @@ const columns: Column[] = [
   { id: "userRut", title: "Rut de quien mide", required: true, description: "Identificación de la persona que midió.", format: "Con o sin puntos y guion.", example: "12.345.678-5", aliases: ["userrut"], width: 14 },
   { id: "qualityDate", title: "Fecha-Hora calidad de agua", required: false, description: "Momento en que se tomó la muestra de pH y conductividad, si es distinto de la visita. CAS lo guarda junto a esos valores.", format: "dd-mm-aaaa hh:mm", example: null, aliases: ["fecha hora calidad de agua", "fecha y hora calidad de agua"], width: 18, numFmt: "dd-mm-yyyy hh:mm" },
   { id: "ph", title: "pH", required: false, description: "Acidez del agua.", format: "Número entre 0 y 14.", example: 7.2, width: 7, numFmt: "0.###############", validation: between(0, 14, "El pH debe estar entre 0 y 14.") },
-  { id: "conductivity", title: "Conductividad (mS/cm)", required: false, description: "Conductividad eléctrica del agua, en mS/cm.", format: `Número entre 0 y ${MAX_CONDUCTIVITY_MS_CM}. Si tu equipo mide en µS/cm, divide por 1.000.`, example: 1.25, aliases: ["conductividad", "conductivity"], width: 13, numFmt: "0.###############", validation: between(0, MAX_CONDUCTIVITY_MS_CM, "La conductividad va en mS/cm. Si tu valor está en µS/cm, divídelo por 1.000.") },
+  { id: "conductivity", title: "Conductividad (µS/cm)", required: false, description: "Conductividad eléctrica del agua, en µS/cm.", format: "Número entre 0 y 100.000, sin separador de miles. Si tu equipo mide en mS/cm, multiplica por 1.000.", example: 1250, aliases: ["conductividad", "conductivity", "conductividad (\u03bcs/cm)", "conductividad (us/cm)", "conductividad (ms/cm)"], width: 13, numFmt: "0.###############", validation: between(0, MAX_CONDUCTIVITY_US_CM, "La conductividad va en µS/cm, entre 0 y 100.000. Si tu valor está en mS/cm, multiplícalo por 1.000.") },
   { id: "isOperating", title: "En operación", required: false, description: "Indica si el pozo estaba bombeando.", format: "Sí o No.", example: "Sí", aliases: ["isoperating"], width: 11, validation: { type: "list", allowBlank: true, formulae: ['"Sí,No"'], showErrorMessage: true, errorTitle: "Revisa el valor", error: "Elige Sí o No." } },
   { id: "observations", title: "Observaciones", required: false, description: "Información adicional de terreno.", format: "Texto de hasta 1.000 caracteres.", example: "Medición de ejemplo: modifica esta fila o agrega tus mediciones debajo.", width: 55 },
   { id: "pressure", title: "Presión (bar)", required: false, description: "Lectura de presión.", format: "Número mayor o igual a cero.", example: 2.15, aliases: ["presion", "pressure"], width: 10, numFmt: "0.###############", validation: between(0, null, "La presión no puede ser negativa.") },
@@ -238,6 +238,9 @@ export const parseMeasurementWorkbook = (workbook: Workbook, wells: readonly Wel
   const title = (field: Field) => titles.get(field) ?? (byParts ? undefined : legacyTitles[field]) ?? allColumns.find((column) => column.id === field)!.title;
   for (const field of repeated) issues.push({ category: "Planilla", row: 1, column: title(field), message: "Esta columna aparece más de una vez. Deja solo una." });
   if (byParts && fields.has("date")) issues.push({ category: "Planilla", row: 1, message: "Usa la columna Fecha y hora o las columnas Año, Mes y Día, no ambas." });
+  const conductivityHeader = normalizeHeader(title("conductivity"));
+  const conductivityInMilliSiemens = conductivityHeader.includes("(ms/cm)");
+  const conductivityHasUnit = conductivityHeader.includes("s/cm");
   const required: Field[] = [...(byParts ? datePartFields : ["date" as const]), "userRut"];
   const missing = required.filter((field) => !fields.has(field));
   if (missing.length) issues.push({ category: "Planilla", message: `No reconocimos la planilla. Faltan las columnas: ${missing.map(title).join(", ")}. Descarga la planilla nuevamente y no cambies los nombres de las columnas.` });
@@ -351,10 +354,16 @@ export const parseMeasurementWorkbook = (workbook: Workbook, wells: readonly Wel
     if ((staticLevel !== null || dynamicLevel !== null) && (waterTableDepth !== null || condition)) {
       issue("Nivel", fields.has("staticLevel") ? "staticLevel" : "dynamicLevel", "Usa NE y ND, o Nivel con Tipo, no ambos en la misma fila.");
     }
-    const conductivity = numeric("conductivity", 1e10);
-    if (conductivity !== null && measurementNumberOutOfRange(conductivity, MAX_CONDUCTIVITY_MS_CM, true) && (byParts || normalizeHeader(title("conductivity")).includes("ms/cm"))) {
-      issue("Rangos", "conductivity", `La conductividad va en mS/cm y supera ${MAX_CONDUCTIVITY_MS_CM}. Si el valor está en µS/cm, divídelo por 1.000.`);
+    const enteredConductivity = numeric("conductivity", 1e10);
+    const conductivity = enteredConductivity !== null && conductivityInMilliSiemens
+      ? normalizeMeasurementNumber(`${enteredConductivity}e3`) : enteredConductivity;
+    if (conductivity !== null && (byParts || conductivityHasUnit) && measurementNumberOutOfRange(conductivity, MAX_CONDUCTIVITY_US_CM, true)) {
+      issue("Rangos", "conductivity", conductivityInMilliSiemens
+        ? "La columna está en mS/cm y el valor supera 100. Si lo mediste en µS/cm, divídelo por 1.000 o descarga la planilla nueva."
+        : "La conductividad va en µS/cm y el valor supera 100.000. Revisa que esté bien escrito.");
     }
+    const lowConductivity = conductivity === null ? null : lowConductivityWarning(conductivity);
+    if (lowConductivity) warnings.push({ category: "Rangos", row: rowNumber, column: title("conductivity"), message: lowConductivity });
     const operation = normalizeHeader(textValue(values.isOperating));
     const isOperating = ["si", "true"].includes(operation) ? true : ["no", "false"].includes(operation) ? false : null;
     if (operation && isOperating === null) issue("Operación", "isOperating", "Escribe Sí o No.");

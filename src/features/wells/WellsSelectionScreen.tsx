@@ -5,6 +5,7 @@ import { StatusLeafletMap } from "../../components/StatusLeafletMap";
 import type { GeoPointStatus } from "../../data/mockupData";
 import { freshnessClassMap } from "../../utils/freshness";
 import {
+  casOptions,
   filterWellListItems,
   groupBySubsector,
   subsectorOptions,
@@ -18,6 +19,37 @@ export const shortStatusLabel: Record<GeoPointStatus, string> = {
 };
 
 const decimal = new Intl.NumberFormat("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Multiple-choice filter; hidden when there is nothing to choose between. */
+function ChipFilter({ label, onChange, options, selected }: {
+  label: string;
+  onChange: (names: string[]) => void;
+  options: string[];
+  selected: string[];
+}) {
+  if (options.length < 2) return null;
+  return (
+    <div className="well-chip-filter" role="group" aria-label={`Filtrar por ${label === "CAS" ? label : label.toLowerCase()}`}>
+      <span>{label}</span>
+      {options.map((name) => (
+        <button
+          key={name}
+          type="button"
+          className="well-chip"
+          aria-pressed={selected.includes(name)}
+          onClick={() => onChange(selected.includes(name) ? selected.filter((item) => item !== name) : [...selected, name])}
+        >
+          {name}
+        </button>
+      ))}
+      {selected.length > 0 && (
+        <button type="button" className="well-clear-filter" onClick={() => onChange([])}>
+          Limpiar
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function WellsSelectionScreen({
   canAddMeasurements,
@@ -38,9 +70,12 @@ export function WellsSelectionScreen({
 }) {
   const [query, setQuery] = useState("");
   const [subsectors, setSubsectors] = useState<string[]>([]);
+  const [casNames, setCasNames] = useState<string[]>([]);
   const allSubsectors = useMemo(() => subsectorOptions(items), [items]);
   const activeSubsectors = subsectors.filter((name) => allSubsectors.includes(name));
-  const visible = filterWellListItems(items, query, activeSubsectors);
+  const allCas = useMemo(() => casOptions(items), [items]);
+  const activeCas = casNames.filter((name) => allCas.includes(name));
+  const visible = filterWellListItems(items, query, activeSubsectors, activeCas);
   const groups = groupBySubsector(visible);
   const mapPoints = visible.map(({ well }) => ({
     id: well.id,
@@ -51,8 +86,6 @@ export function WellsSelectionScreen({
     sourceType: well.sourceType,
     lastUpdate: well.lastUpdate,
   }));
-  const toggleSubsector = (name: string) => setSubsectors((current) =>
-    current.includes(name) ? current.filter((item) => item !== name) : [...current, name]);
 
   return (
     <div className="view-stack well-selection">
@@ -91,27 +124,8 @@ export function WellsSelectionScreen({
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
-        {allSubsectors.length > 1 && (
-          <div className="well-subsector-filter" role="group" aria-label="Filtrar por subsector">
-            <span>Subsector</span>
-            {allSubsectors.map((name) => (
-              <button
-                key={name}
-                type="button"
-                className="well-chip"
-                aria-pressed={activeSubsectors.includes(name)}
-                onClick={() => toggleSubsector(name)}
-              >
-                {name}
-              </button>
-            ))}
-            {activeSubsectors.length > 0 && (
-              <button type="button" className="well-clear-filter" onClick={() => setSubsectors([])}>
-                Limpiar
-              </button>
-            )}
-          </div>
-        )}
+        <ChipFilter label="CAS" options={allCas} selected={activeCas} onChange={setCasNames} />
+        <ChipFilter label="Subsector" options={allSubsectors} selected={activeSubsectors} onChange={setSubsectors} />
         <p className="well-result-count" role="status">
           {visible.length} de {items.length} {items.length === 1 ? "pozo" : "pozos"}
         </p>

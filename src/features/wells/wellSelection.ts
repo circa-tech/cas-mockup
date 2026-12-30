@@ -2,6 +2,7 @@ import type { WellMapPoint, WellMetricReading } from "../../data/mockupData";
 import type { WellRegistryEntry } from "../../services/wellsApi";
 
 export const NO_SUBSECTOR = "Sin subsector";
+export const NO_CAS = "Sin CAS";
 
 export type WellListItem = {
   well: WellMapPoint;
@@ -9,6 +10,7 @@ export type WellListItem = {
   codigoObra: string | null;
   titular: string | null;
   subsector: string;
+  cas: string;
   level: WellMetricReading | null;
   /** False for a registered well that has never reported a measurement. */
   hasMeasurements: boolean;
@@ -59,6 +61,7 @@ const toItem = (
   codigoObra: text(entry?.codigoObra),
   titular: text(entry?.titularName),
   subsector: text(entry?.shacSubsector) ?? NO_SUBSECTOR,
+  cas: text(entry?.casName) ?? text(entry?.casCode) ?? NO_CAS,
   level: latestLevelReading(well),
   hasMeasurements,
 });
@@ -110,26 +113,31 @@ const normalize = (value: string) =>
 
 const naturalCompare = new Intl.Collator("es-CL", { numeric: true, sensitivity: "base" }).compare;
 
-/** Search by name, titular and work code, and keep only the chosen subsectors (none chosen: all). */
+/** Search by name, titular and work code, and keep only the chosen subsectors and CAS (none chosen: all). */
 export const filterWellListItems = (
   items: readonly WellListItem[],
   query: string,
   subsectors: readonly string[],
+  casNames: readonly string[] = [],
 ) => {
   const terms = normalize(query).split(/\s+/).filter(Boolean);
   return items.filter((item) => {
     if (subsectors.length > 0 && !subsectors.includes(item.subsector)) return false;
+    if (casNames.length > 0 && !casNames.includes(item.cas)) return false;
     const haystack = normalize([item.well.name, item.titular, item.codigoObra].filter(Boolean).join(" "));
     return terms.every((term) => haystack.includes(term));
   });
 };
 
-/** Subsector names in natural order, with "Sin subsector" last. */
-export const subsectorOptions = (items: readonly WellListItem[]) => {
-  const names = [...new Set(items.map((item) => item.subsector))];
-  return names.sort((a, b) =>
-    a === NO_SUBSECTOR ? 1 : b === NO_SUBSECTOR ? -1 : naturalCompare(a, b));
-};
+/** Distinct names in natural order, with the "no value" name last. */
+const sortedNames = (names: readonly string[], missing: string) =>
+  [...new Set(names)].sort((a, b) => a === missing ? 1 : b === missing ? -1 : naturalCompare(a, b));
+
+export const subsectorOptions = (items: readonly WellListItem[]) =>
+  sortedNames(items.map((item) => item.subsector), NO_SUBSECTOR);
+
+export const casOptions = (items: readonly WellListItem[]) =>
+  sortedNames(items.map((item) => item.cas), NO_CAS);
 
 export const groupBySubsector = (items: readonly WellListItem[]) =>
   subsectorOptions(items).map((name) => ({
