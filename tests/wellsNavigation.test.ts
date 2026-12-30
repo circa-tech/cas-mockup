@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parentWellsRoute, readWellsRoute, wellsRouteHash, type WellsRoute } from "../src/features/wells/wellsNavigation.ts";
-import { buildWellListItems, casOptions, filterWellListItems, groupBySubsector, NO_CAS, NO_SUBSECTOR, subsectorOptions } from "../src/features/wells/wellSelection.ts";
+import { buildWellListItems, casOptions, filterWellListItems, groupBySubsector, NO_CAS, NO_SUBSECTOR, shortCasName, subsectorOptions } from "../src/features/wells/wellSelection.ts";
 import { missingFieldCount, wellRecordGroups } from "../src/features/wells/wellRecordFields.ts";
 import type { WellMapPoint } from "../src/data/mockupData.ts";
 import type { WellRegistryEntry } from "../src/services/wellsApi.ts";
@@ -81,6 +81,12 @@ test("the CAS filter combines with subsector and search", () => {
   assert.deepEqual(names("", [], ["CAS Bajo", NO_CAS]), ["Pozo huérfano", "Pozo C"]);
   assert.deepEqual(names("", ["Subsector 3"], ["CAS Norte"]), ["Pozo A"]);
   assert.deepEqual(names("pozo b", ["Subsector 3"], ["CAS Norte"]), []);
+});
+
+test("the CAS filter shortens only the official prefix", () => {
+  assert.equal(shortCasName("Comunidad de Aguas Subterráneas Sector 4 Mal Paso-Copiapó"), "CAS Sector 4 Mal Paso-Copiapó");
+  assert.equal(shortCasName("CAS123"), "CAS123");
+  assert.equal(shortCasName("Testing"), "Testing");
 });
 
 test("registered wells without measurements are listed, and no well is lost or repeated", () => {

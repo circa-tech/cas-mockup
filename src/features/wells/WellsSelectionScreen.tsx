@@ -8,6 +8,7 @@ import {
   casOptions,
   filterWellListItems,
   groupBySubsector,
+  shortCasName,
   subsectorOptions,
   type WellListItem,
 } from "./wellSelection";
@@ -21,8 +22,10 @@ export const shortStatusLabel: Record<GeoPointStatus, string> = {
 const decimal = new Intl.NumberFormat("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** Multiple-choice filter; hidden when there is nothing to choose between. */
-function ChipFilter({ label, onChange, options, selected }: {
+function ChipFilter({ label, onChange, optionLabel = (name) => name, options, selected }: {
   label: string;
+  /** Shorter text for a button; the full name stays in its tooltip. */
+  optionLabel?: (name: string) => string;
   onChange: (names: string[]) => void;
   options: string[];
   selected: string[];
@@ -36,10 +39,11 @@ function ChipFilter({ label, onChange, options, selected }: {
           key={name}
           type="button"
           className="well-chip"
+          title={optionLabel(name) === name ? undefined : name}
           aria-pressed={selected.includes(name)}
           onClick={() => onChange(selected.includes(name) ? selected.filter((item) => item !== name) : [...selected, name])}
         >
-          {name}
+          {optionLabel(name)}
         </button>
       ))}
       {selected.length > 0 && (
@@ -124,7 +128,7 @@ export function WellsSelectionScreen({
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
-        <ChipFilter label="CAS" options={allCas} selected={activeCas} onChange={setCasNames} />
+        <ChipFilter label="CAS" optionLabel={shortCasName} options={allCas} selected={activeCas} onChange={setCasNames} />
         <ChipFilter label="Subsector" options={allSubsectors} selected={activeSubsectors} onChange={setSubsectors} />
         <p className="well-result-count" role="status">
           {visible.length} de {items.length} {items.length === 1 ? "pozo" : "pozos"}

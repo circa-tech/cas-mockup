@@ -139,6 +139,9 @@ export const subsectorOptions = (items: readonly WellListItem[]) =>
 export const casOptions = (items: readonly WellListItem[]) =>
   sortedNames(items.map((item) => item.cas), NO_CAS);
 
+/** Short CAS name for the filter: the official names all start with the same long words. */
+export const shortCasName = (name: string) => name.replace(/^comunidad de aguas subterr[aá]neas(?=\s|$)/i, "CAS");
+
 export const groupBySubsector = (items: readonly WellListItem[]) =>
   subsectorOptions(items).map((name) => ({
     name,

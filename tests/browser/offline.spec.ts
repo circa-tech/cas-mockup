@@ -185,7 +185,7 @@ test("well selection searches, filters, and links each record by URL", async ({ 
     names.map((name, index) => ({ wellId: `well-${index + 1}`, name, lat: -27.3 - index / 10, lng: -70.5,
       groundwaterMeasurement: { measurementDate: "2026-10-09", measurementTime: "12:00:00", waterTableDepth: 22, source: "manual" } })),
   }));
-  const registry = names.map((name, index) => ({ id: `well-${index + 1}`, name, codigoObra: `OB-${index + 1}`, casId: index === 2 ? "cas-2" : "cas-1", casCode: "CAS", casName: index === 2 ? "CAS Bajo" : "CAS Norte",
+  const registry = names.map((name, index) => ({ id: `well-${index + 1}`, name, codigoObra: `OB-${index + 1}`, casId: index === 2 ? "cas-2" : "cas-1", casCode: "CAS", casName: index === 2 ? "Comunidad de Aguas Subterráneas Sector 4 Mal Paso-Copiapó" : "Comunidad de Aguas Subterráneas Sector 2 Embalse Lautaro - La Puerta",
     lat: -27.3 - index / 10, lng: -70.5, active: true, titularName: index === 0 ? "Agrícola Ejemplo" : null, shacSubsector: index === 2 ? null : `Subsector ${index + 3}`, pumpDepth: index === 0 ? 68 : null }));
   await context.route("**/api/v1/wells/registry/mine", (route) => route.fulfill({ json: registry }));
   await context.route("**/api/v1/wells/registry/writable", (route) => route.fulfill({ json: ["well-1"] }));
@@ -216,7 +216,7 @@ test("well selection searches, filters, and links each record by URL", async ({ 
   await page.getByRole("button", { name: "Limpiar", exact: true }).click();
   await expect(count).toHaveText("3 de 3 pozos");
   const casFilter = page.getByRole("group", { name: "Filtrar por CAS" });
-  await casFilter.getByRole("button", { name: "CAS Norte", exact: true }).click();
+  await casFilter.getByRole("button", { name: "CAS Sector 2 Embalse Lautaro - La Puerta", exact: true }).click();
   await expect(count).toHaveText("2 de 3 pozos");
   await expect(rows).toHaveCount(2);
   await expect(markers).toHaveCount(2);
